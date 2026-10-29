@@ -2,6 +2,7 @@ import 'package:nexus_mortis/game/clues/evaluators/spatial_clue_evaluator.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_clue_data.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_constraint.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_relation.dart';
+import 'package:nexus_mortis/game/difficulty/models/reasoning_strategy.dart';
 import 'package:nexus_mortis/game/puzzles/models/board_rule_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/cell_position.dart';
@@ -71,6 +72,14 @@ class HumanDeductionReplayResult {
     this.victimSolvedByExhaustion = false,
     this.victimCandidateRooms = 0,
     this.victimCandidateCells = 0,
+    this.isolatedDomainSizes = const {},
+    this.causalDependencies = const {},
+    this.entityCausalDepth = const {},
+    this.causalChainDepth = 1,
+    this.suspectCausalChainDepth = 1,
+    this.dependentSuspectCount = 0,
+    this.requiredStrategies = const {},
+    this.finalDomains = const {},
   });
 
   /// Indica si el caso fue resuelto completamente por deducción humana sin branching.
@@ -79,7 +88,7 @@ class HumanDeductionReplayResult {
   /// Cantidad de celdas candidatas finales para cada sospechoso y la víctima.
   final Map<String, int> domainSizes;
 
-  /// Cantidad de ciclos o pasos de razonamiento empleados.
+  /// Cantidad de iteraciones de propagación del bucle de punto fijo AC-3.
   final int steps;
 
   /// Verdadero si el razonamiento se estancó antes de determinar a todas las entidades.
@@ -111,6 +120,30 @@ class HumanDeductionReplayResult {
 
   /// Celdas candidatas para la víctima al finalizar la simulación.
   final int victimCandidateCells;
+
+  /// Tamaño del dominio intrínseco aislado de cada sospechoso (evaluando solo su tarjeta sin Murdoku de otros).
+  final Map<String, int> isolatedDomainSizes;
+
+  /// Grafo causal dirigido: para cada entidad, conjunto de entidades cuyas deducciones fueron necesarias para reducir su dominio aislado.
+  final Map<String, Set<String>> causalDependencies;
+
+  /// Nivel de profundidad causal (1..N) de cada entidad en el DAG de deducciones.
+  final Map<String, int> entityCausalDepth;
+
+  /// Profundidad máxima de la cadena causal en todo el caso (incluyendo víctima).
+  final int causalChainDepth;
+
+  /// Profundidad máxima de la cadena causal entre sospechosos (1 = todos independientes, >=2 = cadena real).
+  final int suspectCausalChainDepth;
+
+  /// Número de sospechosos (excluyendo a la víctima) cuya tarjeta aislada deja > 1 celda y dependen de otras deducciones.
+  final int dependentSuspectCount;
+
+  /// Conjunto de estrategias de razonamiento que contribuyeron genuinamente a la resolución.
+  final Set<ReasoningStrategy> requiredStrategies;
+
+  /// Dominios finales de celdas candidatas por entidad al concluir la simulación.
+  final Map<String, Set<CellPosition>> finalDomains;
 }
 
 /// Simula rigurosamente el razonamiento deductivo humano para resolver el puzzle
@@ -121,7 +154,11 @@ class HumanDeductionReplay {
 
   final SpatialClueEvaluator _evaluator;
 
-  HumanDeductionReplayResult simulate(CaseData data, List<SpatialClueData> cluesToUse) {
+  HumanDeductionReplayResult simulate(
+    CaseData data,
+    List<SpatialClueData> cluesToUse, {
+    bool includeCausalAnalysis = true,
+  }) {
     final domains = <String, Set<CellPosition>>{};
     final allCells = <CellPosition>[];
     final trace = <DeductionStep>[];
@@ -154,6 +191,113 @@ class HumanDeductionReplay {
       objectMap[po.object.id] = po.position;
     }
 
+    // =========================================================================
+    // 0. PRE-CÁLCULO DE DOMINIOS INTRÍNSECOS AISLADOS Y ESTRATEGIAS GENUINAS
+    // =========================================================================
+    final unrestrictedDomains = <String, Set<CellPosition>>{
+      for (final s in data.suspects) s.id: Set.from(allCells),
+    };
+    final isolatedDomains = <String, Set<CellPosition>>{
+      for (final s in data.suspects) s.id: Set.from(allCells),
+    };
+    final strategies = <ReasoningStrategy>{};
+    final causalDependencies = <String, Set<String>>{
+      for (final s in data.suspects) s.id: <String>{},
+    };
+
+    if (includeCausalAnalysis) {
+      final unblockedAllCells = <CellPosition>[
+        for (int r = 0; r < data.boardRows; r++)
+          for (int c = 0; c < data.boardColumns; c++) CellPosition(r, c),
+      ];
+      final unblockedDomains = <String, Set<CellPosition>>{
+        for (final s in data.suspects) s.id: Set.from(unblockedAllCells),
+      };
+
+      for (final clue in cluesToUse) {
+        if (clue.isVictimCard || clue.suspectId == data.victimId) continue;
+        final constraints = clue.activeConstraints;
+        if (constraints.isEmpty) continue;
+
+        final isoSet = allCells.where((sPos) {
+          return constraints.every((c) => _evaluateConstraint(
+                sPos: sPos,
+                constraint: c,
+                domains: unrestrictedDomains,
+                objectMap: objectMap,
+                zoneMap: zoneMap,
+              ));
+        }).toSet();
+        isolatedDomains[clue.suspectId] = isoSet;
+
+        // Verificar si los muebles colocados recortaron genuinamente los candidatos de esta tarjeta
+        final unblockedSet = unblockedAllCells.where((sPos) {
+          return constraints.every((c) => _evaluateConstraint(
+                sPos: sPos,
+                constraint: c,
+                domains: unblockedDomains,
+                objectMap: objectMap,
+                zoneMap: zoneMap,
+              ));
+        }).toSet();
+        if (unblockedSet.length > isoSet.length && isoSet.isNotEmpty && isoSet.length <= 4) {
+          strategies.add(ReasoningStrategy.geometricRestriction);
+        }
+
+        if (constraints.length == 1 && isoSet.length == 1) {
+          strategies.add(ReasoningStrategy.directSpatial);
+        }
+
+        if (constraints.length >= 2) {
+          // Test de ablación: verificar que cada restricción contribuye realmente a la intersección
+          bool allContribute = true;
+          bool exclusionContributes = false;
+          for (int i = 0; i < constraints.length; i++) {
+            final withoutI = [
+              for (int j = 0; j < constraints.length; j++)
+                if (j != i) constraints[j],
+            ];
+            final withoutISet = allCells.where((sPos) {
+              return withoutI.every((c) => _evaluateConstraint(
+                    sPos: sPos,
+                    constraint: c,
+                    domains: unrestrictedDomains,
+                    objectMap: objectMap,
+                    zoneMap: zoneMap,
+                  ));
+            }).toSet();
+            if (withoutISet.length <= isoSet.length) {
+              allContribute = false;
+            } else if (constraints[i].relation.isExclusion) {
+              exclusionContributes = true;
+            }
+          }
+          if (allContribute) {
+            strategies.add(ReasoningStrategy.constraintIntersection);
+          }
+          if (exclusionContributes) {
+            strategies.add(ReasoningStrategy.exclusionDeduction);
+          }
+        } else if (constraints.length == 1 &&
+            constraints.first.relation.isExclusion &&
+            isoSet.length < allCells.length) {
+          strategies.add(ReasoningStrategy.exclusionDeduction);
+        }
+
+        for (final c in constraints) {
+          if (!objectMap.containsKey(c.targetId) &&
+              !data.zones.any((z) => z.id == c.targetId) &&
+              domains.containsKey(c.targetId)) {
+            strategies.add(ReasoningStrategy.suspectRelation);
+          }
+        }
+      }
+    }
+
+    final isolatedDomainSizes = <String, int>{
+      for (final e in isolatedDomains.entries) e.key: e.value.length,
+    };
+
     bool changed = true;
     int loopCycles = 0;
 
@@ -170,6 +314,7 @@ class HumanDeductionReplay {
           requiresGuessing: true,
           trace: trace,
           ambiguousEntities: domains.keys.toList(),
+          isolatedDomainSizes: isolatedDomainSizes,
         );
       }
 
@@ -185,9 +330,17 @@ class HumanDeductionReplay {
           if (other == locked.key) continue;
           final domain = domains[other]!;
           final before = domain.length;
+          final isoOther = isolatedDomains[other];
+          final prunedIntrinsic = isoOther != null &&
+              domain.any((p) =>
+                  (p.row == lockedPos.row || p.col == lockedPos.col) &&
+                  isoOther.contains(p));
           domain.removeWhere((p) => p.row == lockedPos.row || p.col == lockedPos.col);
           if (domain.length < before) {
             changed = true;
+            if (prunedIntrinsic && (isoOther.length > 1 || other == data.victimId)) {
+              causalDependencies[other]?.add(locked.key);
+            }
             trace.add(DeductionStep(
               stepNumber: stepCounter++,
               entityId: other,
@@ -214,9 +367,19 @@ class HumanDeductionReplay {
             if (other == entry.key) continue;
             final otherDomain = domains[other]!;
             final before = otherDomain.length;
+            final isoOther = isolatedDomains[other];
+            final prunedIntrinsic = isoOther != null &&
+                otherDomain.any((p) => p.row == fixedRow && isoOther.contains(p));
             otherDomain.removeWhere((p) => p.row == fixedRow);
             if (otherDomain.length < before) {
               changed = true;
+              if (prunedIntrinsic && (isoOther.length > 1 || other == data.victimId)) {
+                causalDependencies[other]?.add(entry.key);
+                if (entry.value.length > 1) {
+                  strategies.add(ReasoningStrategy.combinatorialGlobal);
+                  strategies.add(ReasoningStrategy.geometricRestriction);
+                }
+              }
               trace.add(DeductionStep(
                 stepNumber: stepCounter++,
                 entityId: other,
@@ -237,9 +400,19 @@ class HumanDeductionReplay {
             if (other == entry.key) continue;
             final otherDomain = domains[other]!;
             final before = otherDomain.length;
+            final isoOther = isolatedDomains[other];
+            final prunedIntrinsic = isoOther != null &&
+                otherDomain.any((p) => p.col == fixedCol && isoOther.contains(p));
             otherDomain.removeWhere((p) => p.col == fixedCol);
             if (otherDomain.length < before) {
               changed = true;
+              if (prunedIntrinsic && (isoOther.length > 1 || other == data.victimId)) {
+                causalDependencies[other]?.add(entry.key);
+                if (entry.value.length > 1) {
+                  strategies.add(ReasoningStrategy.combinatorialGlobal);
+                  strategies.add(ReasoningStrategy.geometricRestriction);
+                }
+              }
               trace.add(DeductionStep(
                 stepNumber: stepCounter++,
                 entityId: other,
@@ -267,6 +440,35 @@ class HumanDeductionReplay {
         if (constraints.isEmpty) continue;
 
         final beforeSubj = subjDomain.length;
+
+        // Registrar si alguna restricción apunta a otro sospechoso que ya ha sido acotado
+        for (final constraint in constraints) {
+          if (domains.containsKey(constraint.targetId) &&
+              constraint.targetId != clue.suspectId) {
+            final targetDom = domains[constraint.targetId]!;
+            if (targetDom.length < allCells.length) {
+              // Verificar si el acotamiento del objetivo elimina candidatos adicionales del sujeto
+              final withCurrentTarget = subjDomain.where((sPos) => _evaluateConstraint(
+                    sPos: sPos,
+                    constraint: constraint,
+                    domains: domains,
+                    objectMap: objectMap,
+                    zoneMap: zoneMap,
+                  ));
+              final withFullTarget = subjDomain.where((sPos) => _evaluateConstraint(
+                    sPos: sPos,
+                    constraint: constraint,
+                    domains: unrestrictedDomains,
+                    objectMap: objectMap,
+                    zoneMap: zoneMap,
+                  ));
+              if (withCurrentTarget.length < withFullTarget.length) {
+                causalDependencies[clue.suspectId]?.add(constraint.targetId);
+                strategies.add(ReasoningStrategy.suspectRelation);
+              }
+            }
+          }
+        }
 
         // Cada candidato del sujeto debe satisfacer TODAS las restricciones de la tarjeta (Conjunción)
         subjDomain.retainWhere((sPos) {
@@ -302,6 +504,10 @@ class HumanDeductionReplay {
               domains.containsKey(constraint.targetId)) {
             final targetDomain = domains[constraint.targetId]!;
             final beforeTarget = targetDomain.length;
+            final isoTarget = isolatedDomains[constraint.targetId];
+            final beforeIsoOverlap = isoTarget != null
+                ? targetDomain.where(isoTarget.contains).length
+                : 0;
 
             targetDomain.retainWhere((tPos) {
               return subjDomain.any((sPos) {
@@ -310,6 +516,9 @@ class HumanDeductionReplay {
                       constraint.relation != SpatialRelation.sameColumn) {
                     return false;
                   }
+                }
+                if (constraint.relation == SpatialRelation.differentZoneFrom) {
+                  return zoneMap[sPos] != zoneMap[tPos];
                 }
                 return _evaluator.evaluate(
                   suspectPosition: sPos,
@@ -321,6 +530,13 @@ class HumanDeductionReplay {
 
             if (targetDomain.length < beforeTarget) {
               changed = true;
+              final afterIsoOverlap = isoTarget != null
+                  ? targetDomain.where(isoTarget.contains).length
+                  : 0;
+              if (afterIsoOverlap < beforeIsoOverlap && (isoTarget?.length ?? 0) > 1) {
+                causalDependencies[constraint.targetId]?.add(clue.suspectId);
+              }
+              strategies.add(ReasoningStrategy.suspectRelation);
               trace.add(DeductionStep(
                 stepNumber: stepCounter++,
                 entityId: constraint.targetId,
@@ -622,6 +838,62 @@ class HumanDeductionReplay {
     final victimClues = cluesToUse.where((c) => c.suspectId == data.victimId && !c.isVictimCard);
     final victimSolvedByExhaustion = isEveryEntityDetermined && victimClues.isEmpty;
 
+    if (trace.any((s) =>
+        s.sourceType == DeductionSourceType.globalRule ||
+        s.sourceType == DeductionSourceType.crimeScene)) {
+      strategies.add(ReasoningStrategy.combinatorialGlobal);
+    }
+
+    // Cálculo formal de profundidad en el DAG Causal de Dependencias
+    final entityCausalDepth = <String, int>{};
+    int computeDepth(String id, Set<String> visiting) {
+      if (entityCausalDepth.containsKey(id)) return entityCausalDepth[id]!;
+      if (visiting.contains(id)) return 1;
+      final deps = causalDependencies[id] ?? const <String>{};
+      if (deps.isEmpty) {
+        entityCausalDepth[id] = 1;
+        return 1;
+      }
+      visiting.add(id);
+      int maxParent = 0;
+      for (final parent in deps) {
+        final d = computeDepth(parent, visiting);
+        if (d > maxParent) maxParent = d;
+      }
+      visiting.remove(id);
+      final depth = 1 + maxParent;
+      entityCausalDepth[id] = depth;
+      return depth;
+    }
+
+    int maxTotalDepth = 1;
+    int maxSuspectDepth = 1;
+    int depSuspectCount = 0;
+
+    for (final s in data.suspects) {
+      final d = computeDepth(s.id, <String>{});
+      if (d > maxTotalDepth) maxTotalDepth = d;
+      if (s.id != data.victimId) {
+        if (d > maxSuspectDepth) maxSuspectDepth = d;
+        if ((isolatedDomainSizes[s.id] ?? 1) > 1) {
+          depSuspectCount++;
+        }
+      }
+    }
+
+    if (depSuspectCount >= 1 && maxSuspectDepth >= 2) {
+      strategies.add(ReasoningStrategy.deductionChain);
+    }
+
+    final nonDirectStrategies = strategies
+        .where((s) =>
+            s != ReasoningStrategy.directSpatial &&
+            s != ReasoningStrategy.mixedStrategy)
+        .length;
+    if (nonDirectStrategies >= 3 && maxSuspectDepth >= 2) {
+      strategies.add(ReasoningStrategy.mixedStrategy);
+    }
+
     return HumanDeductionReplayResult(
       solved: isEveryEntityDetermined && killerUnique,
       domainSizes: domainSizes,
@@ -636,6 +908,14 @@ class HumanDeductionReplay {
       victimSolvedByExhaustion: victimSolvedByExhaustion,
       victimCandidateRooms: vRooms,
       victimCandidateCells: vCells,
+      isolatedDomainSizes: isolatedDomainSizes,
+      causalDependencies: causalDependencies,
+      entityCausalDepth: entityCausalDepth,
+      causalChainDepth: maxTotalDepth,
+      suspectCausalChainDepth: maxSuspectDepth,
+      dependentSuspectCount: depSuspectCount,
+      requiredStrategies: strategies,
+      finalDomains: domains,
     );
   }
 
@@ -664,6 +944,15 @@ class HumanDeductionReplay {
     if (targetDomain.isEmpty) return false;
 
     return targetDomain.any((tPos) {
+      if (!isTargetObject && (sPos.row == tPos.row || sPos.col == tPos.col)) {
+        if (constraint.relation != SpatialRelation.sameRow &&
+            constraint.relation != SpatialRelation.sameColumn) {
+          return false;
+        }
+      }
+      if (constraint.relation == SpatialRelation.differentZoneFrom) {
+        return zoneMap[sPos] != zoneMap[tPos];
+      }
       return _evaluator.evaluate(
         suspectPosition: sPos,
         targetPosition: tPos,

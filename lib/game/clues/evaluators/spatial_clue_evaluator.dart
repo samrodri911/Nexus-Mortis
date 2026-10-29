@@ -40,8 +40,20 @@ class SpatialClueEvaluator {
         return suspectPosition.row == targetPosition.row && suspectPosition.col == targetPosition.col + 1;
       case SpatialRelation.immediatelyWestOf:
         return suspectPosition.row == targetPosition.row && suspectPosition.col == targetPosition.col - 1;
+      case SpatialRelation.diagonallyAdjacentTo:
+        return (suspectPosition.row - targetPosition.row).abs() == 1 &&
+            (suspectPosition.col - targetPosition.col).abs() == 1;
+      case SpatialRelation.northRowOf:
+        return suspectPosition.row < targetPosition.row;
+      case SpatialRelation.southRowOf:
+        return suspectPosition.row > targetPosition.row;
+      case SpatialRelation.westColOf:
+        return suspectPosition.col < targetPosition.col;
+      case SpatialRelation.eastColOf:
+        return suspectPosition.col > targetPosition.col;
       case SpatialRelation.inZone:
       case SpatialRelation.notInZone:
+      case SpatialRelation.differentZoneFrom:
         return true;
     }
   }

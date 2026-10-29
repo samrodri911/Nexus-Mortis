@@ -1,12 +1,16 @@
+import 'package:nexus_mortis/game/visual/models/furniture_type.dart';
+
 /// Metadatos visuales de un elemento dentro del catálogo de mobiliario.
 ///
 /// Este modelo es estrictamente presentacional y NO tiene relación alguna
-/// con objetos lógicos del puzzle, bloqueos de celda ni reglas de deductibilidad.
+/// con bloqueos de celda ni reglas de deductibilidad, pero se asocia de forma
+/// canónica con su [FurnitureType] cuando representa un tipo de mueble del juego.
 class FurnitureCatalogEntry {
   const FurnitureCatalogEntry({
     required this.id,
     required this.atlasId,
     required this.regionName,
+    this.type,
     this.category = 'kitchen',
     this.defaultScaleRatio = 0.72,
   });
@@ -19,6 +23,9 @@ class FurnitureCatalogEntry {
 
   /// Nombre de la región específica dentro del atlas.
   final String regionName;
+
+  /// Tipo canónico del mueble asociado a esta entrada visual.
+  final FurnitureType? type;
 
   /// Categoría visual contextual (ej. 'chair', 'table', 'cabinet', 'appliance').
   final String category;

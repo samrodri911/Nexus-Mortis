@@ -116,14 +116,30 @@ class ClueGenerator {
         final posA = allEntities[idA]!;
         final posB = allEntities[idB]!;
 
+        final isTargetObject = objectPositions.containsKey(idB);
+        final isTargetSuspect = solution.suspectPositions.containsKey(idB);
+
         // Relaciones Espaciales
         for (final relation in SpatialRelation.values) {
-          if (relation == SpatialRelation.inZone || relation == SpatialRelation.notInZone) {
+          if (!relation.isCompatibleWithTarget(
+            isObject: isTargetObject,
+            isZone: false,
+            isSuspect: isTargetSuspect,
+          )) {
             continue;
           }
 
-          // Adyacencia negativa solo con objetos
-          if (relation == SpatialRelation.notAdjacentTo && !objectPositions.containsKey(idB)) {
+          if (relation == SpatialRelation.differentZoneFrom) {
+            final zoneA = zoneCellMap[posA];
+            final zoneB = zoneCellMap[posB];
+            if (zoneA != null && zoneB != null && zoneA != zoneB) {
+              addClue(
+                subjectId: idA,
+                targetId: idB,
+                relation: relation,
+                type: _getTypeForRelation(relation),
+              );
+            }
             continue;
           }
 
@@ -146,6 +162,7 @@ class ClueGenerator {
   ClueType _getTypeForRelation(SpatialRelation r) {
     switch (r) {
       case SpatialRelation.adjacentTo:
+      case SpatialRelation.diagonallyAdjacentTo:
       case SpatialRelation.notAdjacentTo:
         return ClueType.adjacency;
       case SpatialRelation.sameRow:
@@ -161,9 +178,14 @@ class ClueGenerator {
       case SpatialRelation.immediatelySouthOf:
       case SpatialRelation.immediatelyEastOf:
       case SpatialRelation.immediatelyWestOf:
+      case SpatialRelation.northRowOf:
+      case SpatialRelation.southRowOf:
+      case SpatialRelation.westColOf:
+      case SpatialRelation.eastColOf:
         return ClueType.cardinal;
       case SpatialRelation.inZone:
       case SpatialRelation.notInZone:
+      case SpatialRelation.differentZoneFrom:
         return ClueType.zone;
     }
   }

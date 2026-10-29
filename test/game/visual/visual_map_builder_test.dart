@@ -320,5 +320,67 @@ void main() {
             reason: 'Decoration must not overlap reserved zone name cell');
       }
     });
+
+    test('prioriza identidad específica de la habitación: Estanque recibe water y Rosaleda recibe gardenSoil', () {
+      final specificZones = [
+        const ZoneData(
+          id: 'z_pond',
+          name: 'Estanque de Lotos',
+          cells: [CellPosition(0, 0), CellPosition(0, 1), CellPosition(1, 0), CellPosition(1, 1)],
+        ),
+        const ZoneData(
+          id: 'z_rose',
+          name: 'Rosaleda Victoriana',
+          cells: [CellPosition(2, 0), CellPosition(2, 1), CellPosition(3, 0), CellPosition(3, 1)],
+        ),
+        const ZoneData(
+          id: 'z_orchard',
+          name: 'Huerto',
+          cells: [CellPosition(0, 2), CellPosition(0, 3), CellPosition(1, 2), CellPosition(1, 3)],
+        ),
+      ];
+
+      final plan = VisualMapBuilder.build(
+        zones: specificZones,
+        blockedCells: const {},
+        caseSeed: 99,
+        theme: ZoneTheme.botanicalGarden,
+      );
+
+      expect(plan.forZone('z_pond')!.floorTileType, equals(TileType.water));
+      expect(plan.forZone('z_rose')!.floorTileType, equals(TileType.gardenSoil));
+      expect(plan.forZone('z_orchard')!.floorTileType, equals(TileType.gardenSoil));
+    });
+
+    test('decoraciones en Jardín Botánico nunca contienen objetos prohibidos', () {
+      final gardenZones = [
+        const ZoneData(
+          id: 'z_bot',
+          name: 'Invernadero Floral',
+          cells: [
+            CellPosition(0, 0), CellPosition(0, 1), CellPosition(0, 2),
+            CellPosition(1, 0), CellPosition(1, 1), CellPosition(1, 2),
+          ],
+        ),
+      ];
+
+      for (int seed = 1; seed <= 20; seed++) {
+        final plan = VisualMapBuilder.build(
+          zones: gardenZones,
+          blockedCells: const {},
+          caseSeed: seed,
+          theme: ZoneTheme.botanicalGarden,
+        );
+
+        final decorations = plan.forZone('z_bot')!.decorations;
+        for (final dec in decorations) {
+          expect(dec.objectId.contains('cama'), isFalse);
+          expect(dec.objectId.contains('escritorio'), isFalse);
+          expect(dec.objectId.contains('reloj'), isFalse);
+          expect(dec.objectId.contains('cuadro'), isFalse);
+          expect(dec.objectId.contains('sillon'), isFalse);
+        }
+      }
+    });
   });
 }

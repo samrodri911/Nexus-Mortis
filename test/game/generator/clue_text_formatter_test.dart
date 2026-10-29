@@ -66,4 +66,59 @@ void main() {
     expect(text1.contains('s_carlos'), isFalse);
     expect(text1.contains('obj_fuente'), isFalse);
   });
+
+  test('Formatea las nuevas relaciones Murdoku inter-sospechoso en español natural', () {
+    const diagClue = SpatialClueData(
+      id: 'c_diag',
+      text: '',
+      relation: SpatialRelation.diagonallyAdjacentTo,
+      suspectId: 's_carlos',
+      targetId: 's_ana',
+    );
+    const diffZoneClue = SpatialClueData(
+      id: 'c_dz',
+      text: '',
+      relation: SpatialRelation.differentZoneFrom,
+      suspectId: 's_carlos',
+      targetId: 's_ana',
+    );
+    const northRowClue = SpatialClueData(
+      id: 'c_nr',
+      text: '',
+      relation: SpatialRelation.northRowOf,
+      suspectId: 's_ana',
+      targetId: 's_carlos',
+    );
+
+    expect(
+      formatter.format(
+        clue: diagClue,
+        suspectNames: suspects,
+        objectNames: objects,
+        zoneNames: zones,
+        victimId: 'victim',
+      ),
+      equals('Carlos estaba en diagonal junto a Ana.'),
+    );
+    expect(
+      formatter.format(
+        clue: diffZoneClue,
+        suspectNames: suspects,
+        objectNames: objects,
+        zoneNames: zones,
+        victimId: 'victim',
+      ),
+      equals('Carlos estaba en una estancia distinta a la de Ana.'),
+    );
+    expect(
+      formatter.format(
+        clue: northRowClue,
+        suspectNames: suspects,
+        objectNames: objects,
+        zoneNames: zones,
+        victimId: 'victim',
+      ),
+      equals('Ana estaba en una fila más al norte que Carlos.'),
+    );
+  });
 }

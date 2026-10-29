@@ -48,6 +48,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Guard que evita doble navegación al salir.
   bool _isExiting = false;
 
+  /// Zona activa seleccionada en la barra de leyenda superior.
+  String? _selectedZoneId;
+
   @override
   void initState() {
     super.initState();
@@ -204,7 +207,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               SuspectPanel(controller: _game.boardController),
               ToolPanel(controller: _game.boardController),
               ConfirmationPanel(controller: _game.boardController),
-              ZoneLegendWidget(zones: currentCase.zones),
+              ZoneLegendWidget(
+                zones: currentCase.zones,
+                selectedZoneId: _selectedZoneId,
+                onZoneSelected: (zoneId) {
+                  setState(() {
+                    _selectedZoneId = (_selectedZoneId == zoneId) ? null : zoneId;
+                  });
+                },
+              ),
               Expanded(
                 child: GameWidget<NexusGame>(game: _game),
               ),

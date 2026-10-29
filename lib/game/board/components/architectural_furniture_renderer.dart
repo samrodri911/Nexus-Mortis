@@ -12,6 +12,7 @@ import 'package:flutter/material.dart'
         Radius,
         Rect,
         RRect;
+import 'package:nexus_mortis/game/visual/models/furniture_type.dart';
 
 /// Renderizador vectorial de mobiliario arquitectónico top-down para objetos lógicos.
 ///
@@ -80,7 +81,19 @@ class ArchitecturalFurnitureRenderer {
     // Salvaguarda visual: garantizar que ningún trazo sobrepase la celda física
     canvas.clipRect(Rect.fromLTWH(0, 0, tileSize, tileSize));
 
-    if (lowerId.contains('vitrina') || lowerId.contains('display')) {
+    final canonicalType = isDecorative
+        ? null
+        : FurnitureType.tryParse(objectId, label: objectLabel);
+
+    if (canonicalType != null) {
+      _renderByCanonicalType(
+        canvas,
+        canonicalType,
+        tileSize,
+        outlinePaint,
+        detailPaint,
+      );
+    } else if (lowerId.contains('vitrina') || lowerId.contains('display')) {
       _renderDisplayCase(canvas, tileSize, outlinePaint, detailPaint, isDecorative);
     } else if (lowerId.contains('caballete') || lowerId.contains('easel')) {
       _renderEasel(canvas, tileSize, outlinePaint, detailPaint, isDecorative);
@@ -98,6 +111,8 @@ class ArchitecturalFurnitureRenderer {
       _renderVelvetChair(canvas, tileSize, outlinePaint, detailPaint, isDecorative);
     } else if (lowerId.contains('banco') || lowerId.contains('bench')) {
       _renderGardenBench(canvas, tileSize, outlinePaint, detailPaint, isDecorative);
+    } else if (lowerId.contains('cultivo')) {
+      _renderPottingBench(canvas, tileSize, outlinePaint, detailPaint);
     } else if (lowerId.contains('cama') || lowerId.contains('bed')) {
       _renderBed(canvas, tileSize, outlinePaint, detailPaint);
     } else if (lowerId.contains('silla') || lowerId.contains('chair') || lowerId.contains('sillon') || lowerId.contains('sillón')) {
@@ -110,7 +125,7 @@ class ArchitecturalFurnitureRenderer {
       _renderBookshelf(canvas, tileSize, outlinePaint, detailPaint);
     } else if (lowerId.contains('armario') || lowerId.contains('wardrobe') || lowerId.contains('closet')) {
       _renderWardrobe(canvas, tileSize, outlinePaint, detailPaint);
-    } else if (lowerId.contains('maceta') || lowerId.contains('planta') || lowerId.contains('plant') || lowerId.contains('pot')) {
+    } else if (lowerId.contains('maceta') || lowerId.contains('planta') || lowerId.contains('plant') || lowerId.contains('pot') || lowerId.contains('arbusto')) {
       _renderPlant(canvas, tileSize, outlinePaint, detailPaint);
     } else if (lowerId.contains('reloj') || lowerId.contains('clock')) {
       _renderClock(canvas, tileSize, outlinePaint, detailPaint);
@@ -118,6 +133,8 @@ class ArchitecturalFurnitureRenderer {
       _renderFountain(canvas, tileSize, outlinePaint, detailPaint);
     } else if (lowerId.contains('estatua') || lowerId.contains('statue')) {
       _renderStatue(canvas, tileSize, outlinePaint, detailPaint);
+    } else if (lowerId.contains('cuadro') || lowerId.contains('painting')) {
+      _renderPainting(canvas, tileSize, outlinePaint, detailPaint);
     } else if (lowerId.contains('lampara') || lowerId.contains('lámpara') || lowerId.contains('lamp')) {
       _renderLamp(canvas, tileSize, outlinePaint, detailPaint);
     } else if (lowerId.contains('caja') || lowerId.contains('baul') || lowerId.contains('baúl') || lowerId.contains('chest')) {
@@ -131,6 +148,51 @@ class ArchitecturalFurnitureRenderer {
     }
 
     canvas.restore();
+  }
+
+  void _renderByCanonicalType(
+    Canvas canvas,
+    FurnitureType type,
+    double tileSize,
+    Paint outlinePaint,
+    Paint detailPaint,
+  ) {
+    switch (type) {
+      case FurnitureType.bed:
+        _renderBed(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.chair:
+        _renderChair(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.table:
+      case FurnitureType.roundTable:
+        _renderTable(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.desk:
+        _renderDesk(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.bookcase:
+        _renderBookshelf(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.wardrobe:
+        _renderWardrobe(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.box:
+        _renderChest(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.lamp:
+        _renderLamp(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.clock:
+        _renderClock(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.plant:
+        _renderPlant(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.fountain:
+        _renderFountain(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.statue:
+        _renderStatue(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.painting:
+        _renderPainting(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.refrigerator:
+        _renderFridge(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.sink:
+        _renderSink(canvas, tileSize, outlinePaint, detailPaint);
+      case FurnitureType.cabinet:
+      case FurnitureType.stove:
+        _renderGenericCabinet(canvas, tileSize, outlinePaint, detailPaint);
+    }
   }
 
   /// Dibuja la sombra elíptica arrojada en la base del mueble para separarlo visualmente del piso.
@@ -443,6 +505,43 @@ class ArchitecturalFurnitureRenderer {
     // 5. Brote central
     canvas.drawCircle(Offset(cx, cy), 3.0, Paint()..color = _leafGreenDark);
     canvas.drawCircle(Offset(cx, cy), 3.0, detailPaint);
+  }
+
+  /// Mesa de cultivo / siembra para invernadero o jardín: banco de madera con bandeja de tierra y macetita.
+  void _renderPottingBench(Canvas canvas, double size, Paint outlinePaint, Paint detailPaint) {
+    final w = size * 0.70;
+    final h = size * 0.56;
+    final x = (size - w) / 2;
+    final y = (size - h) / 2;
+
+    // 1. Sombra elíptica arrojada
+    _drawDepthShadow(canvas, size / 2, y + h - (h * 0.04), w * 0.92, h * 0.20);
+
+    // 2. Estructura de madera del banco
+    final benchRect = Rect.fromLTWH(x, y, w, h);
+    final benchRRect = RRect.fromRectAndRadius(benchRect, const Radius.circular(3.5));
+    canvas.drawRRect(benchRRect, Paint()..color = _woodMedium);
+    canvas.drawRRect(benchRRect, outlinePaint);
+
+    // 3. Bandeja de sustrato/tierra a la izquierda
+    final soilRect = Rect.fromLTWH(x + 3.0, y + 3.0, (w * 0.52) - 4.0, h - 6.0);
+    final soilRRect = RRect.fromRectAndRadius(soilRect, const Radius.circular(2.0));
+    canvas.drawRRect(soilRRect, Paint()..color = _potSoil);
+    canvas.drawRRect(soilRRect, detailPaint);
+
+    // Pequeños brotes verdes sobre el sustrato
+    final sproutCx = soilRect.center.dx;
+    final sproutCy = soilRect.center.dy;
+    canvas.drawCircle(Offset(sproutCx - 4.0, sproutCy), 2.5, Paint()..color = _leafGreenMid);
+    canvas.drawCircle(Offset(sproutCx + 4.0, sproutCy), 2.5, Paint()..color = _leafGreenLight);
+
+    // 4. Maceta pequeña de terracota a la derecha
+    final potCx = x + (w * 0.78);
+    final potCy = y + (h * 0.50);
+    final potR = h * 0.24;
+    canvas.drawCircle(Offset(potCx, potCy), potR, Paint()..color = _potTerracotta);
+    canvas.drawCircle(Offset(potCx, potCy), potR, outlinePaint);
+    canvas.drawCircle(Offset(potCx, potCy), potR * 0.50, Paint()..color = _leafGreenDark);
   }
 
   /// Reloj de pie antiguo top-down: mueble de madera noble con esfera de reloj y agujas.
@@ -1176,6 +1275,41 @@ class ArchitecturalFurnitureRenderer {
     canvas.drawRRect(
       RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), const Radius.circular(2.5)),
       outlinePaint,
+    );
+  }
+
+  /// Cuadro clásico enmarcado: marco dorado ornamentado con lienzo pictórico interior.
+  void _renderPainting(Canvas canvas, double size, Paint outlinePaint, Paint detailPaint) {
+    final cx = size / 2;
+    final w = size * 0.68;
+    final h = size * 0.54;
+    final x = (size - w) / 2;
+    final y = (size - h) / 2;
+
+    // 1. Sombra arrojada
+    _drawDepthShadow(canvas, cx, y + h - (h * 0.04), w * 0.94, h * 0.22);
+
+    // 2. Marco dorado exterior
+    final frameRect = Rect.fromLTWH(x, y, w, h);
+    final frameRRect = RRect.fromRectAndRadius(frameRect, const Radius.circular(3.0));
+    canvas.drawRRect(frameRRect, Paint()..color = _brassAccent);
+    canvas.drawRRect(frameRRect, outlinePaint);
+
+    // 3. Lienzo interior
+    final canvasRect = frameRect.deflate(max(3.0, size * 0.06));
+    canvas.drawRect(canvasRect, Paint()..color = const Color(0xFF3A4B59));
+    canvas.drawRect(canvasRect, detailPaint);
+
+    // 4. Detalle pictórico interior (horizonte y sol/luna)
+    final horizonY = canvasRect.top + canvasRect.height * 0.62;
+    canvas.drawRect(
+      Rect.fromLTRB(canvasRect.left, horizonY, canvasRect.right, canvasRect.bottom),
+      Paint()..color = _leafGreenDark,
+    );
+    canvas.drawCircle(
+      Offset(canvasRect.left + canvasRect.width * 0.70, canvasRect.top + canvasRect.height * 0.34),
+      max(2.0, canvasRect.height * 0.14),
+      Paint()..color = const Color(0xFFF5E1A4),
     );
   }
 }

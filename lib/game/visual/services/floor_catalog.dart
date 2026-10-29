@@ -52,6 +52,16 @@ class FloorCatalog {
       displayName: 'Moqueta de Salón',
       fallbackTileType: TileType.carpet,
     ));
+    register(const FloorCatalogEntry(
+      id: 'water_pond',
+      displayName: 'Superficie de Agua / Estanque',
+      fallbackTileType: TileType.water,
+    ));
+    register(const FloorCatalogEntry(
+      id: 'garden_soil',
+      displayName: 'Tierra / Pavimento de Jardín',
+      fallbackTileType: TileType.gardenSoil,
+    ));
   }
 
   /// Registra o actualiza una entrada en el catálogo de suelos.
@@ -88,6 +98,10 @@ class FloorCatalog {
         return _entries['marble_hall']!;
       case TileType.carpet:
         return _entries['carpet_lounge']!;
+      case TileType.water:
+        return _entries['water_pond']!;
+      case TileType.gardenSoil:
+        return _entries['garden_soil']!;
     }
   }
 }

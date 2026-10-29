@@ -172,6 +172,9 @@ class ClueDeterminismValidator {
           return false;
         }
       }
+      if (constraint.relation == SpatialRelation.differentZoneFrom) {
+        return zoneMap[sPos] != zoneMap[tPos];
+      }
       return _evaluator.evaluate(
         suspectPosition: sPos,
         targetPosition: tPos,

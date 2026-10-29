@@ -7,6 +7,7 @@ import 'package:nexus_mortis/game/puzzles/models/zone_theme.dart';
 import 'package:nexus_mortis/game/visual/models/room_archetype.dart';
 import 'package:nexus_mortis/game/visual/models/visual_map_plan.dart';
 import 'package:nexus_mortis/game/visual/services/room_archetype_resolver.dart';
+import 'package:nexus_mortis/game/visual/services/theme_item_compatibility.dart';
 
 /// Construye el plan visual procedural completo para un caso/mapa.
 ///
@@ -36,6 +37,7 @@ class VisualMapBuilder {
     Map<String, CellPosition> zoneNameCells = const {},
   }) {
     final rooms = <String, RoomVisualPlan>{};
+    TileType? previousFloor;
 
     for (int i = 0; i < zones.length; i++) {
       final zone = zones[i];
@@ -48,8 +50,14 @@ class VisualMapBuilder {
       final zoneSeed = _deterministicHash(caseSeed, zone.id, i);
       final rng = Random(zoneSeed);
 
-      // Seleccionar suelo
-      final floorTileType = _pickFloor(archetype, rng);
+      // Seleccionar suelo con prioridad estricta de identidad
+      final floorTileType = _pickFloor(
+        archetype: archetype,
+        zoneName: zone.name ?? '',
+        rng: rng,
+        previousFloor: previousFloor,
+      );
+      previousFloor = floorTileType;
 
       // Determinar si lleva alfombra
       final hasRug = _evaluateRug(
@@ -81,10 +89,44 @@ class VisualMapBuilder {
     return VisualMapPlan(rooms: rooms, seed: caseSeed);
   }
 
-  /// Selecciona un TileType de los candidatos del arquetipo.
-  static TileType _pickFloor(RoomArchetype archetype, Random rng) {
+  /// Selecciona el TileType adecuado priorizando la identidad de la habitación,
+  /// luego el arquetipo y temática general.
+  static TileType _pickFloor({
+    required RoomArchetype archetype,
+    required String zoneName,
+    required Random rng,
+    TileType? previousFloor,
+  }) {
+    final norm = ThemeItemCompatibility.normalize(zoneName);
+
+    // 1. Identidad específica de la habitación (máxima prioridad)
+    if (norm.contains('estanque') || norm.contains('loto')) {
+      return TileType.water;
+    }
+    if (norm.contains('rosaleda')) {
+      return TileType.gardenSoil;
+    }
+    if (norm.contains('huerto')) {
+      return TileType.gardenSoil;
+    }
+    if (norm.contains('cocina')) {
+      return TileType.checkerboard;
+    }
+    if (norm.contains('biblio') || norm.contains('despacho') || norm.contains('archivo')) {
+      return TileType.woodPlanks;
+    }
+
+    // 2. Función y candidatos del arquetipo
     final candidates = archetype.floorCandidates;
+    if (candidates.isEmpty) return TileType.classicTiles;
     if (candidates.length == 1) return candidates[0];
+
+    // Preferencia para habitaciones genéricas: evitar repetir suelo si hay alternativas
+    if (previousFloor != null && candidates.contains(previousFloor) && candidates.length > 1) {
+      final filtered = candidates.where((c) => c != previousFloor).toList();
+      return filtered[rng.nextInt(filtered.length)];
+    }
+
     return candidates[rng.nextInt(candidates.length)];
   }
 
@@ -166,10 +208,20 @@ class VisualMapBuilder {
     final targetCount = min(maxAllowed, eligibleCells.length);
     if (targetCount <= 0) return const [];
 
-    // Obtener pool temático y filtrar ambigüedades con objetos lógicos del caso
-    final pool = _getDecorationPool(zone.name ?? '', theme);
+    // Obtener pool temático validado por ThemeItemCompatibility
+    final pool = ThemeItemCompatibility.getCompatibleDecorations(
+      zoneName: zone.name ?? '',
+      theme: theme,
+      archetype: archetype,
+    );
     final filteredPool = pool
-        .where((id) => !_isAmbiguousWithLogicalObjects(id, logicalObjectIds))
+        .where((id) => !ThemeItemCompatibility.isAmbiguousWithLogicalObjects(id, logicalObjectIds))
+        .where((id) => !ThemeItemCompatibility.isItemForbidden(
+              id,
+              zoneName: zone.name ?? '',
+              theme: theme,
+              archetype: archetype,
+            ))
         .toList();
 
     if (filteredPool.isEmpty) return const [];
@@ -192,133 +244,6 @@ class VisualMapBuilder {
     }
 
     return result;
-  }
-
-  /// Comprueba si un ID decorativo puede confundirse con algún objeto lógico del caso.
-  static bool _isAmbiguousWithLogicalObjects(
-    String decorId,
-    Set<String> activeLogicalObjectIds,
-  ) {
-    if (activeLogicalObjectIds.isEmpty) return false;
-    final decor = decorId.toLowerCase();
-
-    for (final logicalId in activeLogicalObjectIds) {
-      final log = logicalId.toLowerCase();
-
-      // 1. Coincidencia directa
-      if (decor == log) return true;
-
-      // 2. Coincidencia por familia semántica/visual
-      if ((log.contains('silla') || log.contains('chair')) &&
-          (decor.contains('silla') || decor.contains('sillon') || decor.contains('sillón'))) {
-        return true;
-      }
-      if ((log.contains('mesa') || log.contains('table') || log.contains('escritorio') || log.contains('desk')) &&
-          (decor.contains('mesa') || decor.contains('escritorio') || decor.contains('desk'))) {
-        return true;
-      }
-      if ((log.contains('armario') || log.contains('wardrobe') || log.contains('closet')) &&
-          (decor.contains('armario') || decor.contains('aparador'))) {
-        return true;
-      }
-      if ((log.contains('librero') || log.contains('bookshelf') || log.contains('estant')) &&
-          (decor.contains('librero') || decor.contains('estante') || decor.contains('estant'))) {
-        return true;
-      }
-      if ((log.contains('lampara') || log.contains('lámpara') || log.contains('lamp')) &&
-          (decor.contains('lampara') || decor.contains('lámpara') || decor.contains('foco'))) {
-        return true;
-      }
-      if ((log.contains('caja') || log.contains('box')) &&
-          (decor.contains('caja') || decor.contains('baul') || decor.contains('baúl'))) {
-        return true;
-      }
-      if ((log.contains('cama') || log.contains('bed')) && decor.contains('cama')) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /// Retorna el pool de decoraciones temáticas disponibles para una habitación.
-  ///
-  /// Estos son los mismos objectId que ya usa DecorativeFurnitureEvaluator
-  /// y que ArchitecturalFurnitureRenderer sabe dibujar como fallback.
-  static List<String> _getDecorationPool(String zoneName, ZoneTheme? theme) {
-    final lower = zoneName.toLowerCase();
-
-    // Museo / Archivo
-    if (theme == ZoneTheme.museumArchive) {
-      if (lower.contains('egipcia')) {
-        return const ['obj_sarcofago', 'obj_anfora', 'obj_pedestal'];
-      }
-      if (lower.contains('galer') || lower.contains('arte')) {
-        return const ['obj_caballete', 'obj_vitrina', 'obj_estatua'];
-      }
-      if (lower.contains('bóveda') || lower.contains('boveda')) {
-        return const ['obj_vitrina', 'obj_baul', 'obj_pedestal'];
-      }
-      if (lower.contains('restaura') || lower.contains('taller')) {
-        return const ['obj_caballete', 'obj_escritorio', 'obj_baul'];
-      }
-      return const ['obj_pedestal', 'obj_anfora', 'obj_vitrina'];
-    }
-
-    // Teatro / Ópera
-    if (theme == ZoneTheme.theaterOpera) {
-      if (lower.contains('escenario')) {
-        return const ['obj_atril', 'obj_foco', 'obj_pedestal'];
-      }
-      if (lower.contains('palco') || lower.contains('platea')) {
-        return const ['obj_silla_terciopelo', 'obj_columna', 'obj_lampara'];
-      }
-      if (lower.contains('foso') || lower.contains('orquesta')) {
-        return const ['obj_atril', 'obj_silla_terciopelo'];
-      }
-      if (lower.contains('camerino')) {
-        return const ['obj_silla_terciopelo', 'obj_armario', 'obj_lampara'];
-      }
-      return const ['obj_columna', 'obj_estatua', 'obj_silla_terciopelo'];
-    }
-
-    // Jardín Botánico
-    if (theme == ZoneTheme.botanicalGarden) {
-      if (lower.contains('rosaleda') || lower.contains('orquíd') || lower.contains('vivero')) {
-        return const ['obj_maceta', 'obj_banco', 'obj_anfora'];
-      }
-      if (lower.contains('tropical')) {
-        return const ['obj_maceta', 'obj_fuente', 'obj_banco'];
-      }
-      if (lower.contains('huerto') || lower.contains('cobertizo')) {
-        return const ['obj_baul', 'obj_banco', 'obj_estante'];
-      }
-      return const ['obj_maceta', 'obj_banco', 'obj_anfora'];
-    }
-
-    // Mansión Clásica / Default
-    if (lower.contains('biblio') || lower.contains('despacho')) {
-      return const ['obj_sillon', 'obj_lampara', 'obj_reloj', 'obj_estatua', 'obj_maceta'];
-    }
-    if (lower.contains('salón') || lower.contains('salon')) {
-      return const ['obj_sillon', 'obj_reloj', 'obj_estatua', 'obj_maceta', 'obj_pedestal'];
-    }
-    if (lower.contains('comedor')) {
-      return const ['obj_aparador', 'obj_reloj', 'obj_estatua', 'obj_maceta'];
-    }
-    if (lower.contains('cocina')) {
-      return const ['obj_aparador', 'obj_baul', 'obj_reloj'];
-    }
-    if (lower.contains('dormitorio')) {
-      return const ['obj_sillon', 'obj_lampara', 'obj_reloj', 'obj_maceta'];
-    }
-    if (lower.contains('juego')) {
-      return const ['obj_sillon', 'obj_reloj', 'obj_estatua', 'obj_baul'];
-    }
-    if (lower.contains('vestíbulo') || lower.contains('vestibulo')) {
-      return const ['obj_estatua', 'obj_reloj', 'obj_columna', 'obj_maceta', 'obj_pedestal'];
-    }
-
-    return const ['obj_sillon', 'obj_reloj', 'obj_estatua', 'obj_maceta'];
   }
 
   /// Hash determinista multiplataforma.

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:nexus_mortis/game/puzzles/models/cell_position.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_theme.dart';
+import 'package:nexus_mortis/game/visual/services/theme_item_compatibility.dart';
 
 /// Representación puramente visual de un elemento de mobiliario decorativo.
 ///
@@ -193,7 +194,8 @@ class DecorativeFurnitureEvaluator {
     return result;
   }
 
-  /// Selecciona una lista de identificadores temáticos distintos para una habitación.
+  /// Selecciona una lista de identificadores temáticos distintos para una habitación
+  /// utilizando la única fuente de verdad: [ThemeItemCompatibility].
   List<String> _pickThematicItems({
     required String zoneName,
     required ZoneTheme? theme,
@@ -202,101 +204,18 @@ class DecorativeFurnitureEvaluator {
   }) {
     if (count <= 0) return const [];
 
-    final lower = zoneName.toLowerCase();
-    final candidates = <String>[];
+    final candidates = ThemeItemCompatibility.getCompatibleDecorations(
+      zoneName: zoneName,
+      theme: theme,
+    ).where((id) => !ThemeItemCompatibility.isItemForbidden(
+          id,
+          zoneName: zoneName,
+          theme: theme,
+        )).toList();
 
-    // 1. Museo / Archivo Histórico
-    if (theme == ZoneTheme.museumArchive ||
-        lower.contains('museo') ||
-        lower.contains('galer') ||
-        lower.contains('bóveda') ||
-        lower.contains('boveda') ||
-        lower.contains('egipcia') ||
-        lower.contains('archivo') ||
-        lower.contains('reliquia')) {
-      if (lower.contains('egipcia')) {
-        candidates.addAll(['obj_sarcofago', 'obj_anfora', 'obj_pedestal']);
-      } else if (lower.contains('galer') || lower.contains('arte')) {
-        candidates.addAll(['obj_caballete', 'obj_vitrina', 'obj_estatua']);
-      } else if (lower.contains('bóveda') || lower.contains('boveda')) {
-        candidates.addAll(['obj_vitrina', 'obj_baul', 'obj_pedestal']);
-      } else if (lower.contains('archivo')) {
-        candidates.addAll(['obj_librero', 'obj_vitrina', 'obj_escritorio']);
-      } else if (lower.contains('restaura') || lower.contains('taller')) {
-        candidates.addAll(['obj_caballete', 'obj_escritorio', 'obj_baul']);
-      } else {
-        candidates.addAll(['obj_pedestal', 'obj_anfora', 'obj_vitrina', 'obj_estatua']);
-      }
-    }
-    // 2. Teatro / Ópera
-    else if (theme == ZoneTheme.theaterOpera ||
-        lower.contains('teatro') ||
-        lower.contains('escenario') ||
-        lower.contains('palco') ||
-        lower.contains('platea') ||
-        lower.contains('camerino') ||
-        lower.contains('foso') ||
-        lower.contains('ensayo')) {
-      if (lower.contains('escenario')) {
-        candidates.addAll(['obj_atril', 'obj_foco', 'obj_pedestal']);
-      } else if (lower.contains('palco') || lower.contains('platea')) {
-        candidates.addAll(['obj_silla_terciopelo', 'obj_columna', 'obj_lampara']);
-      } else if (lower.contains('foso') || lower.contains('orquesta')) {
-        candidates.addAll(['obj_atril', 'obj_silla_terciopelo']);
-      } else if (lower.contains('camerino')) {
-        candidates.addAll(['obj_silla_terciopelo', 'obj_armario', 'obj_lampara']);
-      } else if (lower.contains('ensayo')) {
-        candidates.addAll(['obj_atril', 'obj_silla_terciopelo', 'obj_librero']);
-      } else {
-        candidates.addAll(['obj_columna', 'obj_estatua', 'obj_silla_terciopelo']);
-      }
-    }
-    // 3. Jardín Botánico / Invernadero
-    else if (theme == ZoneTheme.botanicalGarden ||
-        lower.contains('jard') ||
-        lower.contains('botán') ||
-        lower.contains('botan') ||
-        lower.contains('rosaleda') ||
-        lower.contains('orquíd') ||
-        lower.contains('tropical') ||
-        lower.contains('huerto') ||
-        lower.contains('cobertizo') ||
-        lower.contains('vivero') ||
-        lower.contains('estanque')) {
-      if (lower.contains('rosaleda') || lower.contains('orquíd') || lower.contains('vivero')) {
-        candidates.addAll(['obj_maceta', 'obj_banco', 'obj_anfora']);
-      } else if (lower.contains('tropical')) {
-        candidates.addAll(['obj_maceta', 'obj_fuente', 'obj_banco']);
-      } else if (lower.contains('huerto') || lower.contains('cobertizo')) {
-        candidates.addAll(['obj_baul', 'obj_banco', 'obj_estante']);
-      } else if (lower.contains('estanque')) {
-        candidates.addAll(['obj_banco', 'obj_anfora', 'obj_fuente']);
-      } else {
-        candidates.addAll(['obj_maceta', 'obj_banco', 'obj_anfora']);
-      }
-    }
-    // 4. Mansión Clásica / Default
-    else {
-      if (lower.contains('biblio') || lower.contains('despacho') || lower.contains('estudio')) {
-        candidates.addAll(['obj_librero', 'obj_lampara', 'obj_sillon']);
-      } else if (lower.contains('salón') || lower.contains('salon')) {
-        candidates.addAll(['obj_sillon', 'obj_reloj', 'obj_estatua']);
-      } else if (lower.contains('comedor')) {
-        candidates.addAll(['obj_aparador', 'obj_silla', 'obj_reloj']);
-      } else if (lower.contains('cocina')) {
-        candidates.addAll(['obj_aparador', 'obj_baul']);
-      } else if (lower.contains('dormitorio') || lower.contains('cuarto')) {
-        candidates.addAll(['obj_sillon', 'obj_armario', 'obj_lampara']);
-      } else if (lower.contains('juego')) {
-        candidates.addAll(['obj_sillon', 'obj_reloj', 'obj_librero']);
-      } else if (lower.contains('vestíbulo') || lower.contains('vestibulo')) {
-        candidates.addAll(['obj_estatua', 'obj_reloj', 'obj_columna']);
-      } else {
-        candidates.addAll(['obj_sillon', 'obj_reloj', 'obj_librero', 'obj_estatua']);
-      }
-    }
+    if (candidates.isEmpty) return const [];
 
-    // Asegurar selección de elementos distintos
+    // Asegurar selección determinista de elementos distintos sin repetición
     final selected = <String>[];
     final available = List<String>.from(candidates);
     var seed = zoneSeed.abs();

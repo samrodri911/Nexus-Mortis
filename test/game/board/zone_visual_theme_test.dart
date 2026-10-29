@@ -14,9 +14,17 @@ void main() {
       expect(kitchenTheme.tileType, equals(TileType.checkerboard));
       expect(kitchenTheme.archetype, equals(ZoneArchetype.kitchen));
 
-      final gardenTheme = ZoneVisualTheme.fromZoneName('Patio de la Rosaleda', 2);
+      final gardenTheme = ZoneVisualTheme.fromZoneName('Jardín Exterior', 2);
       expect(gardenTheme.tileType, equals(TileType.stone));
       expect(gardenTheme.archetype, equals(ZoneArchetype.garden));
+
+      final pondTheme = ZoneVisualTheme.fromZoneName('Estanque de Lotos', 2);
+      expect(pondTheme.tileType, equals(TileType.water));
+      expect(pondTheme.archetype, equals(ZoneArchetype.garden));
+
+      final roseTheme = ZoneVisualTheme.fromZoneName('Rosaleda Victoriana', 2);
+      expect(roseTheme.tileType, equals(TileType.gardenSoil));
+      expect(roseTheme.archetype, equals(ZoneArchetype.garden));
 
       final labTheme = ZoneVisualTheme.fromZoneName('Laboratorio Óptico', 3);
       expect(labTheme.tileType, equals(TileType.classicTiles));
@@ -27,7 +35,8 @@ void main() {
       expect(loungeTheme.archetype, equals(ZoneArchetype.lounge));
     });
 
-    test('renderFloorTexture renderiza los 5 TileTypes sin errores', () {
+    test('renderFloorTexture renderiza todos los TileTypes (incluyendo water y gardenSoil) sin errores', () {
+      expect(TileType.values.length, equals(7));
       for (final tileType in TileType.values) {
         final theme = ZoneVisualTheme(
           archetype: ZoneArchetype.lounge,
@@ -35,7 +44,7 @@ void main() {
           tintColor: const ui.Color(0xFFEFE6DC),
           accentColor: const ui.Color(0xFF9E6B38),
           tileType: tileType,
-          icon: const ui.Color(0) == const ui.Color(0) ? Icons.meeting_room_rounded : Icons.home,
+          icon: Icons.meeting_room_rounded,
         );
 
         final recorder = ui.PictureRecorder();

@@ -16,6 +16,8 @@ void main() {
       expect(catalog.hasEntry('stone_ancient'), isTrue);
       expect(catalog.hasEntry('marble_hall'), isTrue);
       expect(catalog.hasEntry('carpet_lounge'), isTrue);
+      expect(catalog.hasEntry('water_pond'), isTrue);
+      expect(catalog.hasEntry('garden_soil'), isTrue);
     });
 
     test('each pre-registered entry has valid fallbackTileType', () {
@@ -31,6 +33,8 @@ void main() {
       expect(catalog.resolveTileType('stone_ancient'), equals(TileType.stone));
       expect(catalog.resolveTileType('marble_hall'), equals(TileType.classicTiles));
       expect(catalog.resolveTileType('carpet_lounge'), equals(TileType.carpet));
+      expect(catalog.resolveTileType('water_pond'), equals(TileType.water));
+      expect(catalog.resolveTileType('garden_soil'), equals(TileType.gardenSoil));
     });
 
     test('resolveTileType returns safe default fallback for unknown floor', () {

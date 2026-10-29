@@ -14,7 +14,20 @@ class GeneratorConfig {
     this.maxAttempts = 50,
     this.minClues,
     this.maxClues,
+    this.recentSignatures = const [],
+    this.maxSimilarityThreshold = 0.75,
+    this.allowFallback = true,
   });
+
+  /// Firmas estructurales de casos recientes para evitar repetición de patrones deductivos.
+  final List<String> recentSignatures;
+
+  /// Umbral máximo de similitud estructural permitido frente a [recentSignatures] (0.0..1.0).
+  final double maxSimilarityThreshold;
+
+  /// Si es `true`, permite devolver el mejor candidato matemáticamente válido como fallback
+  /// transparente (`isFallback = true`) cuando se agotan [maxAttempts].
+  final bool allowFallback;
 
   /// Puntuación mínima de dificultad continua permitida (10..100).
   final int? minDifficultyScore;

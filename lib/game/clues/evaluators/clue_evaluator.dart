@@ -109,6 +109,30 @@ class ClueEvaluator {
       return ClueEvaluationResult.unknown;
     }
 
+    if (constraint.relation == SpatialRelation.differentZoneFrom) {
+      if (zoneMap != null) {
+        final sZone = zoneMap[suspectPos];
+        final tZone = zoneMap[targetPos];
+        if (sZone == null || tZone == null) return ClueEvaluationResult.unknown;
+        return sZone != tZone
+            ? ClueEvaluationResult.satisfied
+            : ClueEvaluationResult.unsatisfied;
+      }
+      if (zoneCells != null) {
+        String? sZone;
+        String? tZone;
+        for (final entry in zoneCells.entries) {
+          if (entry.value.contains(suspectPos)) sZone = entry.key;
+          if (entry.value.contains(targetPos)) tZone = entry.key;
+        }
+        if (sZone == null || tZone == null) return ClueEvaluationResult.unknown;
+        return sZone != tZone
+            ? ClueEvaluationResult.satisfied
+            : ClueEvaluationResult.unsatisfied;
+      }
+      return ClueEvaluationResult.unknown;
+    }
+
     final isSatisfied = spatialEvaluator.evaluate(
       suspectPosition: suspectPos,
       targetPosition: targetPos,

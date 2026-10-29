@@ -20,6 +20,8 @@ enum TileType {
   classicTiles,
   stone,
   carpet,
+  water,
+  gardenSoil,
 }
 
 /// Tema visual integral para una habitación de la escena del crimen.
@@ -83,7 +85,7 @@ class ZoneVisualTheme {
       );
     }
 
-    // 3. Jardín / Invernadero / Botánico / Rosaleda / Patio / Taller (Piedra limpia)
+    // 3. Jardín / Invernadero / Botánico / Rosaleda / Estanque / Huerto (Suelos exteriores coherentes)
     if (lower.contains('jard') ||
         lower.contains('botán') ||
         lower.contains('botan') ||
@@ -93,10 +95,62 @@ class ZoneVisualTheme {
         lower.contains('estanque') ||
         lower.contains('loto') ||
         lower.contains('orquíd') ||
+        lower.contains('orquid') ||
         lower.contains('vivero') ||
+        lower.contains('huerto') ||
         lower.contains('terraza') ||
         lower.contains('patio') ||
         lower.contains('taller')) {
+      // 3.A Estanque de Lotos / Agua
+      if (lower.contains('estanque') || lower.contains('loto')) {
+        return ZoneVisualTheme(
+          archetype: ZoneArchetype.garden,
+          displayName: name ?? 'ESTANQUE',
+          tintColor: const ui.Color(0xFFE2EFF2), // Acuático translúcido suave
+          accentColor: const ui.Color(0xFF267685), // Turquesa lago profundo
+          tileType: TileType.water,
+          icon: Icons.water_drop_rounded,
+          hasRug: false,
+        );
+      }
+      // 3.B Rosaleda
+      if (lower.contains('rosaleda')) {
+        return ZoneVisualTheme(
+          archetype: ZoneArchetype.garden,
+          displayName: name ?? 'ROSALEDA',
+          tintColor: const ui.Color(0xFFEDE6E0), // Tierra/losa cálida con matiz floral
+          accentColor: const ui.Color(0xFF8C4C62), // Rosa empolvado clásico
+          tileType: TileType.gardenSoil,
+          icon: Icons.local_florist_rounded,
+          hasRug: false,
+        );
+      }
+      // 3.C Huerto
+      if (lower.contains('huerto')) {
+        return ZoneVisualTheme(
+          archetype: ZoneArchetype.garden,
+          displayName: name ?? 'HUERTO',
+          tintColor: const ui.Color(0xFFECE4DC), // Tierra de cultivo suave
+          accentColor: const ui.Color(0xFF6B4C2C), // Ámbar tostado
+          tileType: TileType.gardenSoil,
+          icon: Icons.agriculture_rounded,
+          hasRug: false,
+        );
+      }
+      // 3.D Invernadero / Orquideario / Vivero
+      if (lower.contains('inverna') || lower.contains('orquíd') || lower.contains('orquid') || lower.contains('vivero')) {
+        return ZoneVisualTheme(
+          archetype: ZoneArchetype.garden,
+          displayName: name ?? 'INVERNADERO',
+          tintColor: const ui.Color(0xFFE5EEE6), // Salvia de cultivo suave
+          accentColor: const ui.Color(0xFF386645), // Verde salvia
+          tileType: TileType.stone,
+          icon: Icons.yard_rounded,
+          hasRug: false,
+        );
+      }
+
+      // 3.E Jardín general / Patio / Terraza
       return ZoneVisualTheme(
         archetype: ZoneArchetype.garden,
         displayName: name ?? 'JARDÍN',
@@ -316,6 +370,48 @@ class ZoneVisualTheme {
           ..strokeWidth = 0.7;
         for (double d = bounds.left - bounds.height; d < bounds.right; d += step) {
           canvas.drawLine(ui.Offset(d, bounds.top), ui.Offset(d + bounds.height, bounds.bottom), weavePaint);
+        }
+        break;
+
+      case TileType.water:
+        final waveSpacing = (tileSize * 0.38).clamp(16.0, 26.0);
+        final wavePaint = ui.Paint()
+          ..color = const ui.Color(0xFF1E5B6E).withAlpha(15)
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = (tileSize * 0.015).clamp(0.7, 1.1)
+          ..strokeCap = ui.StrokeCap.round;
+
+        int rowIdx = 0;
+        for (double y = bounds.top + (waveSpacing * 0.5); y <= bounds.bottom; y += waveSpacing, rowIdx++) {
+          final arcLen = tileSize * 0.45;
+          final startX = (rowIdx % 2 == 0) ? bounds.left : bounds.left - (arcLen * 0.5);
+          for (double x = startX; x <= bounds.right; x += arcLen * 1.4) {
+            final wavePath = ui.Path()
+              ..moveTo(x, y)
+              ..quadraticBezierTo(x + (arcLen * 0.5), y - 2.5, x + arcLen, y);
+            canvas.drawPath(wavePath, wavePaint);
+          }
+        }
+        break;
+
+      case TileType.gardenSoil:
+        final patchSize = (tileSize * 0.36).clamp(16.0, 26.0);
+        final soilPaint = ui.Paint()
+          ..color = const ui.Color(0xFF382E24).withAlpha(13)
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = (tileSize * 0.014).clamp(0.6, 1.0);
+
+        int row = 0;
+        for (double y = bounds.top; y <= bounds.bottom; y += patchSize, row++) {
+          final shift = (row % 2 == 0) ? 0.0 : patchSize * 0.5;
+          for (double x = bounds.left + shift; x <= bounds.right; x += patchSize) {
+            final patchRect = ui.Rect.fromCenter(
+              center: ui.Offset(x, y),
+              width: patchSize * 0.75,
+              height: patchSize * 0.55,
+            );
+            canvas.drawOval(patchRect, soilPaint);
+          }
         }
         break;
     }

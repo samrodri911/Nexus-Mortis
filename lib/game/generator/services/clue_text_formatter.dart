@@ -1,6 +1,7 @@
 import 'package:nexus_mortis/game/clues/models/spatial_clue_data.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_constraint.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_relation.dart';
+import 'package:nexus_mortis/game/visual/models/furniture_type.dart';
 
 /// Formatea tarjetas de pistas en lenguaje natural en español pulido, canónico y temático.
 class ClueTextFormatter {
@@ -151,6 +152,30 @@ class ClueTextFormatter {
       case SpatialRelation.immediatelyWestOf:
         final target = _resolveTargetName(c.targetId, suspectNames, objectNames, victimId);
         return 'estaba inmediatamente al oeste de $target';
+
+      case SpatialRelation.diagonallyAdjacentTo:
+        final target = _resolveTargetName(c.targetId, suspectNames, objectNames, victimId);
+        return 'estaba en diagonal junto a $target';
+
+      case SpatialRelation.differentZoneFrom:
+        final target = _resolveTargetName(c.targetId, suspectNames, objectNames, victimId);
+        return 'estaba en una estancia distinta a la de $target';
+
+      case SpatialRelation.northRowOf:
+        final target = _resolveTargetName(c.targetId, suspectNames, objectNames, victimId);
+        return 'estaba en una fila más al norte que $target';
+
+      case SpatialRelation.southRowOf:
+        final target = _resolveTargetName(c.targetId, suspectNames, objectNames, victimId);
+        return 'estaba en una fila más al sur que $target';
+
+      case SpatialRelation.westColOf:
+        final target = _resolveTargetName(c.targetId, suspectNames, objectNames, victimId);
+        return 'estaba en una columna más al oeste que $target';
+
+      case SpatialRelation.eastColOf:
+        final target = _resolveTargetName(c.targetId, suspectNames, objectNames, victimId);
+        return 'estaba en una columna más al este que $target';
     }
   }
 
@@ -177,6 +202,10 @@ class ClueTextFormatter {
     if (objectNames.containsKey(id)) {
       final name = objectNames[id]!;
       return _withArticle(name);
+    }
+    final canonicalFurniture = FurnitureType.fromLogicalId(id);
+    if (canonicalFurniture != null) {
+      return canonicalFurniture.spanishNameWithArticle;
     }
     if (suspectNames.containsKey(id)) {
       return suspectNames[id]!;

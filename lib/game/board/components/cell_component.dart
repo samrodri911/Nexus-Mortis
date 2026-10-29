@@ -11,7 +11,7 @@ import 'package:nexus_mortis/game/clues/models/suspect_data.dart';
 /// Componente visual de una celda del tablero.
 ///
 /// Responsabilidades:
-/// - Delegar el dibujo de objetos lógicos a [ArchitecturalFurnitureRenderer].
+/// - Delegar el dibujo de objetos lógicos a [ArchitecturalFurnitureRenderer] / [FurnitureLayerComponent].
 /// - Renderizar confirmación como medallón/ficha de evidencia detective con alta jerarquía.
 /// - Renderizar candidatos en carbón nítido con cápsula azul detective para el sospechoso activo.
 /// - Renderizar marcas de eliminación (X manual roja y Auto-X lápiz).
@@ -60,7 +60,8 @@ class CellComponent extends PositionComponent with TapCallbacks {
     final w = size.x;
     final h = size.y;
 
-    // 1. Celdas Bloqueadas (Mobiliario arquitectónico delegado a FurnitureLayerComponent en Priority 10)
+    // 1. Celdas Bloqueadas (Mobiliario arquitectónico delegado a FurnitureLayerComponent en Priority 10,
+    // sin cajas de texto ni etiquetas residuales debajo de los muebles).
     if (cellData.isBlocked) {
       return;
     }

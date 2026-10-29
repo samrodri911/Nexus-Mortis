@@ -13,6 +13,7 @@ import 'package:nexus_mortis/game/save_state/models/active_game_state.dart';
 import 'package:nexus_mortis/game/save_state/models/cell_snapshot.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_theme.dart';
+import 'package:nexus_mortis/game/visual/models/furniture_type.dart';
 
 /// Controla el estado lógico del tablero.
 ///
@@ -136,12 +137,15 @@ class BoardController {
 
   // ─── Utilidades ───────────────────────────────────────────────────────────
 
-  /// Retorna el nombre de un objeto a partir de su ID.
+  /// Retorna el nombre canónico en español de un objeto a partir de su ID.
   String? getObjectLabel(String objectId) {
     for (final placed in placedObjects) {
-      if (placed.object.id == objectId) return placed.object.name;
+      if (placed.object.id == objectId) {
+        return FurnitureType.fromLogicalId(objectId)?.spanishName ??
+            placed.object.name;
+      }
     }
-    return null;
+    return FurnitureType.tryParse(objectId)?.spanishName;
   }
 
   /// Una celda está bloqueada (dura) si tiene un objeto físico o una

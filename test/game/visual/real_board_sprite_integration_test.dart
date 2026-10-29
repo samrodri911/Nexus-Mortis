@@ -9,7 +9,6 @@ import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 import 'package:nexus_mortis/game/board/services/board_layout_metrics.dart';
 import 'package:nexus_mortis/game/board/services/zone_geometry_builder.dart';
 import 'package:nexus_mortis/game/difficulty/models/difficulty_level.dart';
-import 'package:nexus_mortis/game/generator/models/generator_catalog.dart';
 import 'package:nexus_mortis/game/generator/models/generator_config.dart';
 import 'package:nexus_mortis/game/generator/services/puzzle_generator.dart';
 import 'package:nexus_mortis/game/solver/puzzle_solver.dart';

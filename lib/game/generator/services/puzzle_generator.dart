@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:nexus_mortis/game/clues/models/suspect_data.dart';
 import 'package:nexus_mortis/game/difficulty/difficulty_analyzer.dart';
+import 'package:nexus_mortis/game/difficulty/models/difficulty_analysis.dart';
 import 'package:nexus_mortis/game/difficulty/models/difficulty_level.dart';
 import 'package:nexus_mortis/game/generator/models/generation_result.dart';
 import 'package:nexus_mortis/game/generator/models/generation_statistics.dart';
@@ -11,6 +12,7 @@ import 'package:nexus_mortis/game/generator/services/difficulty_calibrator.dart'
 import 'package:nexus_mortis/game/generator/services/mystery_generator.dart';
 import 'package:nexus_mortis/game/generator/services/object_placer.dart';
 import 'package:nexus_mortis/game/generator/services/puzzle_quality_evaluator.dart';
+import 'package:nexus_mortis/game/generator/services/puzzle_structure_signature.dart';
 import 'package:nexus_mortis/game/puzzles/validation/human_deduction_replay.dart';
 import 'package:nexus_mortis/game/generator/services/solution_generator.dart';
 import 'package:nexus_mortis/game/generator/services/uniqueness_validator.dart';
@@ -53,9 +55,14 @@ class PuzzleGenerator {
     final difficultyCalibrator = DifficultyCalibrator(_analyzer);
     const simulator = HumanDeductionReplay();
     const evaluator = PuzzleQualityEvaluator(simulator);
+    const signatureService = PuzzleStructureSignature();
 
     int solverCalls = 0;
     int visitedNodes = 0;
+    final rejectionCounts = <String, int>{};
+
+    ({CaseData caseData, DifficultyAnalysis analysis, String reason, int priority})? bestFallback;
+    DifficultyLevel? adaptiveChainDifficulty = config.targetDifficulty;
 
     for (int attempt = 0; attempt < config.maxAttempts; attempt++) {
       final caseIdPrefix = config.randomSeed != null
@@ -101,6 +108,7 @@ class PuzzleGenerator {
           killerId: killerId,
         );
       } catch (_) {
+        rejectionCounts['solution_failed'] = (rejectionCounts['solution_failed'] ?? 0) + 1;
         continue;
       }
 
@@ -135,8 +143,13 @@ class PuzzleGenerator {
       // =======================================================================
       // CONSTRUCCIÓN DE CADENA DEDUCTIVA HUMANA (1 PERSONAJE = 1 TARJETA)
       // =======================================================================
-      final chainResult = deductionChainGenerator.generateChain(tempCase, random: rand);
+      final chainResult = deductionChainGenerator.generateChain(
+        tempCase,
+        random: rand,
+        targetDifficulty: adaptiveChainDifficulty ?? config.targetDifficulty,
+      );
       if (chainResult == null) {
+        rejectionCounts['chain_failed'] = (rejectionCounts['chain_failed'] ?? 0) + 1;
         continue;
       }
 
@@ -147,35 +160,107 @@ class PuzzleGenerator {
 
       // Validar calidad deductiva y cero grados de libertad
       if (!evaluator.isAcceptable(tempCase, chainResult.clues)) {
+        rejectionCounts['quality_rejected'] = (rejectionCounts['quality_rejected'] ?? 0) + 1;
         continue;
       }
 
       // Validar unicidad matemática con el solver
       final nodes = uniquenessValidator.validate(tempCase);
       solverCalls++;
-      if (nodes == -1) continue;
+      if (nodes == -1) {
+        rejectionCounts['non_unique'] = (rejectionCounts['non_unique'] ?? 0) + 1;
+        continue;
+      }
       visitedNodes += nodes;
 
       final simResult = simulator.simulate(tempCase, tempCase.clues);
-      final analysis = difficultyCalibrator.calibrate(
+      final realAnalysis = _analyzer.analyze(tempCase, simResult: simResult);
+
+      // Clasificación honesta: siempre etiquetar el caso según su dificultad real medida.
+      tempCase = tempCase.copyWith(
+        difficulty: _mapDifficulty(realAnalysis.level),
+        zoneTheme: tempCase.zoneTheme,
+      );
+
+      final calibratedAnalysis = difficultyCalibrator.calibrate(
         tempCase,
         config.targetDifficulty,
         minScore: config.minDifficultyScore,
         maxScore: config.maxDifficultyScore,
         simResult: simResult,
       );
-      if (analysis == null) continue;
 
-      tempCase = tempCase.copyWith(
-        difficulty: _mapDifficulty(analysis.level),
-        zoneTheme: tempCase.zoneTheme,
-      );
+      if (calibratedAnalysis == null) {
+        rejectionCounts['difficulty_mismatch'] =
+            (rejectionCounts['difficulty_mismatch'] ?? 0) + 1;
+
+        // Ajuste adaptativo del perfil de cadena cuando se solicitan cotas numéricas de score
+        if (config.maxDifficultyScore != null &&
+            realAnalysis.difficultyScore > config.maxDifficultyScore!) {
+          adaptiveChainDifficulty = _stepDownDifficulty(
+            adaptiveChainDifficulty ?? config.targetDifficulty ?? DifficultyLevel.medium,
+          );
+        } else if (config.minDifficultyScore != null &&
+            realAnalysis.difficultyScore < config.minDifficultyScore!) {
+          adaptiveChainDifficulty = _stepUpDifficulty(
+            adaptiveChainDifficulty ?? config.targetDifficulty ?? DifficultyLevel.medium,
+          );
+        }
+
+        final withinNumericBounds =
+            (config.minDifficultyScore == null ||
+                realAnalysis.difficultyScore >= config.minDifficultyScore!) &&
+            (config.maxDifficultyScore == null ||
+                realAnalysis.difficultyScore <= config.maxDifficultyScore!);
+
+        if (config.allowFallback &&
+            withinNumericBounds &&
+            (bestFallback == null || bestFallback.priority < 1)) {
+          bestFallback = (
+            caseData: tempCase,
+            analysis: realAnalysis,
+            reason:
+                'difficulty_mismatch: requested ${config.targetDifficulty?.name}, '
+                'got ${realAnalysis.level.name} (score ${realAnalysis.difficultyScore})',
+            priority: 1,
+          );
+        }
+        continue;
+      }
+
+      // Verificación de diversidad estructural frente a firmas recientes
+      if (config.recentSignatures.isNotEmpty) {
+        double maxSim = 0.0;
+        for (final prevSig in config.recentSignatures) {
+          final sim = signatureService.computeSimilarity(
+            calibratedAnalysis.structuralSignature,
+            prevSig,
+          );
+          if (sim > maxSim) maxSim = sim;
+        }
+        if (maxSim > config.maxSimilarityThreshold) {
+          rejectionCounts['similarity_too_high'] =
+              (rejectionCounts['similarity_too_high'] ?? 0) + 1;
+          if (config.allowFallback &&
+              (bestFallback == null || bestFallback.priority < 2)) {
+            bestFallback = (
+              caseData: tempCase,
+              analysis: calibratedAnalysis,
+              reason:
+                  'similarity_too_high: ${maxSim.toStringAsFixed(2)} > ${config.maxSimilarityThreshold}',
+              priority: 2,
+            );
+          }
+          continue;
+        }
+      }
 
       stopwatch.stop();
 
       return GenerationResult(
         caseData: tempCase,
-        analysis: analysis,
+        analysis: calibratedAnalysis,
+        isFallback: false,
         statistics: GenerationStatistics(
           attemptsUsed: attempt + 1,
           generationDurationMs: stopwatch.elapsedMilliseconds,
@@ -183,6 +268,26 @@ class PuzzleGenerator {
           visitedNodes: visitedNodes,
           generatedClues: tempCase.clues.length,
           remainingClues: tempCase.clues.length,
+          rejectionCounts: Map.unmodifiable(rejectionCounts),
+        ),
+      );
+    }
+
+    if (config.allowFallback && bestFallback != null) {
+      stopwatch.stop();
+      return GenerationResult(
+        caseData: bestFallback.caseData,
+        analysis: bestFallback.analysis,
+        isFallback: true,
+        fallbackReason: bestFallback.reason,
+        statistics: GenerationStatistics(
+          attemptsUsed: config.maxAttempts,
+          generationDurationMs: stopwatch.elapsedMilliseconds,
+          solverCalls: solverCalls,
+          visitedNodes: visitedNodes,
+          generatedClues: bestFallback.caseData.clues.length,
+          remainingClues: bestFallback.caseData.clues.length,
+          rejectionCounts: Map.unmodifiable(rejectionCounts),
         ),
       );
     }
@@ -200,6 +305,32 @@ class PuzzleGenerator {
       case DifficultyLevel.hard:
       case DifficultyLevel.expert:
         return PuzzleDifficulty.hard;
+    }
+  }
+
+  DifficultyLevel _stepDownDifficulty(DifficultyLevel current) {
+    switch (current) {
+      case DifficultyLevel.expert:
+        return DifficultyLevel.hard;
+      case DifficultyLevel.hard:
+        return DifficultyLevel.medium;
+      case DifficultyLevel.medium:
+      case DifficultyLevel.easy:
+      case DifficultyLevel.trivial:
+        return DifficultyLevel.easy;
+    }
+  }
+
+  DifficultyLevel _stepUpDifficulty(DifficultyLevel current) {
+    switch (current) {
+      case DifficultyLevel.trivial:
+      case DifficultyLevel.easy:
+        return DifficultyLevel.medium;
+      case DifficultyLevel.medium:
+        return DifficultyLevel.hard;
+      case DifficultyLevel.hard:
+      case DifficultyLevel.expert:
+        return DifficultyLevel.expert;
     }
   }
 }

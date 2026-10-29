@@ -34,7 +34,7 @@ enum RoomArchetype {
 
   /// Archetype for outdoor or garden-like rooms.
   garden(
-    floorCandidates: [TileType.stone],
+    floorCandidates: [TileType.stone, TileType.gardenSoil, TileType.water],
     decorationDensity: DecorationDensity.sparse,
     rugPolicy: RugPolicy.never,
   ),

@@ -50,22 +50,28 @@ class FurnitureLayerComponent extends PositionComponent {
 
   ui.Picture? _cachedPicture;
   Vector2? _lastRecordedSize;
+  int _lastLoadedAtlasCount = -1;
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
     _rebuildCache(size);
 
-    // Si el atlas por defecto aún no está cargado, cargar los atlas registrados
-    // y regenerar la caché gráfica al completarse.
-    if (!AtlasManager.instance.isLoaded(FurnitureCatalog.kitchenAtlasId)) {
-      try {
-        await AtlasRegistry.instance.preloadAll(AtlasManager.instance);
+    // Asegurar que todos los atlas con regiones registradas estén precargados
+    // y regenerar la caché gráfica si se cargaron nuevos atlas.
+    try {
+      await AtlasRegistry.instance.preloadAll(AtlasManager.instance);
+      if (AtlasManager.instance.loadedAtlasIds.length != _lastLoadedAtlasCount) {
         _rebuildCache(size);
-      } catch (_) {
-        // Fallback garantizado: ArchitecturalFurnitureRenderer se mantiene activo.
       }
+    } catch (_) {
+      // Fallback garantizado: ArchitecturalFurnitureRenderer se mantiene activo.
     }
+  }
+
+  /// Invalida y regenera inmediatamente la caché gráfica de mobiliario.
+  void invalidateCache() {
+    _rebuildCache(size);
   }
 
   @override
@@ -198,6 +204,7 @@ class FurnitureLayerComponent extends PositionComponent {
     _cachedPicture?.dispose();
     _cachedPicture = recorder.endRecording();
     _lastRecordedSize = boardSize.clone();
+    _lastLoadedAtlasCount = AtlasManager.instance.loadedAtlasIds.length;
   }
 
   void _renderFurnitureItem({
@@ -208,9 +215,14 @@ class FurnitureLayerComponent extends PositionComponent {
     required double tileSize,
     required bool isDecorative,
   }) {
-    // 1. Intentar resolver sprite desde FurnitureCatalog
-    final entry = FurnitureCatalog.instance
-        .findEntryForLogicalObject(objectId, label: objectLabel);
+    // 1. Intentar resolver sprite desde FurnitureCatalog.
+    // Los sprites de FurnitureCatalog quedan reservados a objetos lógicos: una
+    // decoración nunca reutiliza el sprite de un mueble mencionable en una pista
+    // (p. ej. 'obj_mesa_cultivo' no debe parecer la 'Mesa' lógica).
+    final entry = isDecorative
+        ? null
+        : FurnitureCatalog.instance
+            .findEntryForLogicalObject(objectId, label: objectLabel);
     if (entry != null) {
       final sprite =
           AtlasManager.instance.getSprite(entry.atlasId, entry.regionName);
@@ -289,6 +301,9 @@ class FurnitureLayerComponent extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
+    if (_lastLoadedAtlasCount != AtlasManager.instance.loadedAtlasIds.length) {
+      _rebuildCache(size);
+    }
     if (_cachedPicture != null) {
       canvas.drawPicture(_cachedPicture!);
     }

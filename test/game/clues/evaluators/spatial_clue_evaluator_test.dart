@@ -182,5 +182,131 @@ void main() {
         isFalse,
       );
     });
+
+    test('diagonallyAdjacentTo evalua exactamente distancia diagonal (|dr|==1 && |dc|==1)', () {
+      expect(
+        evaluator.evaluate(
+          suspectPosition: const CellPosition(1, 1),
+          targetPosition: target,
+          relation: SpatialRelation.diagonallyAdjacentTo,
+        ),
+        isTrue,
+      );
+      expect(
+        evaluator.evaluate(
+          suspectPosition: const CellPosition(3, 3),
+          targetPosition: target,
+          relation: SpatialRelation.diagonallyAdjacentTo,
+        ),
+        isTrue,
+      );
+      expect(
+        evaluator.evaluate(
+          suspectPosition: const CellPosition(1, 2),
+          targetPosition: target,
+          relation: SpatialRelation.diagonallyAdjacentTo,
+        ),
+        isFalse,
+      );
+    });
+
+    test('northRowOf, southRowOf, westColOf, eastColOf evaluan semiplanos sin exigir colinealidad', () {
+      expect(
+        evaluator.evaluate(
+          suspectPosition: const CellPosition(0, 4),
+          targetPosition: target,
+          relation: SpatialRelation.northRowOf,
+        ),
+        isTrue,
+      );
+      expect(
+        evaluator.evaluate(
+          suspectPosition: const CellPosition(3, 0),
+          targetPosition: target,
+          relation: SpatialRelation.southRowOf,
+        ),
+        isTrue,
+      );
+      expect(
+        evaluator.evaluate(
+          suspectPosition: const CellPosition(4, 1),
+          targetPosition: target,
+          relation: SpatialRelation.westColOf,
+        ),
+        isTrue,
+      );
+      expect(
+        evaluator.evaluate(
+          suspectPosition: const CellPosition(0, 5),
+          targetPosition: target,
+          relation: SpatialRelation.eastColOf,
+        ),
+        isTrue,
+      );
+    });
+
+    test('Matriz de compatibilidad Murdoku: relaciones imposibles o tautologicas entre sospechosos estan prohibidas', () {
+      // Imposibles bajo rA != rB && cA != cB
+      expect(
+        SpatialRelation.adjacentTo.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isFalse,
+      );
+      expect(
+        SpatialRelation.sameRow.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isFalse,
+      );
+      expect(
+        SpatialRelation.sameColumn.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isFalse,
+      );
+      expect(
+        SpatialRelation.above.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isFalse,
+      );
+      expect(
+        SpatialRelation.immediatelyNorthOf.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isFalse,
+      );
+
+      // Tautologicas bajo rA != rB && cA != cB
+      expect(
+        SpatialRelation.differentRow.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isFalse,
+      );
+      expect(
+        SpatialRelation.differentColumn.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isFalse,
+      );
+      expect(
+        SpatialRelation.notAdjacentTo.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isFalse,
+      );
+
+      // Validas e informativas entre sospechosos bajo Murdoku
+      expect(
+        SpatialRelation.diagonallyAdjacentTo.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isTrue,
+      );
+      expect(
+        SpatialRelation.differentZoneFrom.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isTrue,
+      );
+      expect(
+        SpatialRelation.northRowOf.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isTrue,
+      );
+      expect(
+        SpatialRelation.southRowOf.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isTrue,
+      );
+      expect(
+        SpatialRelation.westColOf.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isTrue,
+      );
+      expect(
+        SpatialRelation.eastColOf.isCompatibleWithTarget(isObject: false, isZone: false, isSuspect: true),
+        isTrue,
+      );
+    });
   });
 }

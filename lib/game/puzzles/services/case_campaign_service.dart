@@ -9,6 +9,7 @@ import 'package:nexus_mortis/game/difficulty/difficulty_analyzer.dart';
 import 'package:nexus_mortis/game/difficulty/models/level_policy.dart';
 import 'package:nexus_mortis/game/generator/models/generator_config.dart';
 import 'package:nexus_mortis/game/generator/services/puzzle_generator.dart';
+import 'package:nexus_mortis/game/generator/services/puzzle_structure_signature.dart';
 import 'package:nexus_mortis/game/progression/models/player_progress.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_origin.dart';
@@ -149,6 +150,8 @@ class CaseCampaignService {
   Future<void> _generateNextBatch({required int currentTotal}) async {
     final random = Random();
     int? lastScore;
+    const signatureService = PuzzleStructureSignature();
+    final recentSignatures = <String>[];
 
     if (currentTotal > 0) {
       final existing = await getAvailableCases();
@@ -156,6 +159,12 @@ class CaseCampaignService {
         final lastCase = existing.last;
         final lastSim = _replay.simulate(lastCase, lastCase.clues);
         lastScore = _analyzer.calculateScore(lastCase, simResult: lastSim);
+        final startIdx = max(0, existing.length - 5);
+        for (int idx = startIdx; idx < existing.length; idx++) {
+          final c = existing[idx];
+          final sim = _replay.simulate(c, c.clues);
+          recentSignatures.add(signatureService.buildSignature(c, simResult: sim));
+        }
       }
     }
 
@@ -173,9 +182,12 @@ class CaseCampaignService {
       CaseData? validCase;
       int winningSeed = baseSeed;
       int winningScore = 0;
+      String? winningSignature;
 
       for (int attempt = 0; attempt < 150; attempt++) {
         final currentSeed = baseSeed + attempt * 17;
+        // Relajar el filtro de similitud tras 80 intentos para garantizar convergencia dentro de la ventana de score
+        final activeSignatures = attempt < 80 ? List<String>.unmodifiable(recentSignatures) : const <String>[];
         final attemptConfig = GeneratorConfig(
           rows: policy.rows,
           columns: policy.columns,
@@ -186,6 +198,8 @@ class CaseCampaignService {
           maxDifficultyScore: policy.maxDifficultyScore,
           randomSeed: currentSeed,
           maxAttempts: 10,
+          recentSignatures: activeSignatures,
+          maxSimilarityThreshold: 0.78,
         );
 
         final result = _puzzleGenerator.generate(attemptConfig);
@@ -269,6 +283,7 @@ class CaseCampaignService {
         validCase = candidate;
         winningSeed = currentSeed;
         winningScore = score;
+        winningSignature = result.analysis.structuralSignature;
         break;
       }
 
@@ -280,6 +295,13 @@ class CaseCampaignService {
           'score objetivo: ${policy.targetDifficultyScore} (tolerancia: ±${policy.scoreTolerance}).\n'
           'Últimos diagnósticos:\n${diagnostics.reversed.take(5).join("\n")}',
         );
+      }
+
+      if (winningSignature != null && winningSignature.isNotEmpty) {
+        recentSignatures.add(winningSignature);
+        if (recentSignatures.length > 5) {
+          recentSignatures.removeAt(0);
+        }
       }
 
       // Persistir de forma transaccional independiente cada nivel

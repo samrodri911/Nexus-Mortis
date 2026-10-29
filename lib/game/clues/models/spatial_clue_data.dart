@@ -125,6 +125,7 @@ class SpatialClueData {
     switch (rel) {
       case SpatialRelation.adjacentTo:
       case SpatialRelation.notAdjacentTo:
+      case SpatialRelation.diagonallyAdjacentTo:
         return ClueType.adjacency;
       case SpatialRelation.leftOf:
       case SpatialRelation.rightOf:
@@ -134,9 +135,14 @@ class SpatialClueData {
       case SpatialRelation.immediatelySouthOf:
       case SpatialRelation.immediatelyEastOf:
       case SpatialRelation.immediatelyWestOf:
+      case SpatialRelation.northRowOf:
+      case SpatialRelation.southRowOf:
+      case SpatialRelation.westColOf:
+      case SpatialRelation.eastColOf:
         return ClueType.cardinal;
       case SpatialRelation.inZone:
       case SpatialRelation.notInZone:
+      case SpatialRelation.differentZoneFrom:
         return ClueType.zone;
       case SpatialRelation.sameRow:
       case SpatialRelation.sameColumn:

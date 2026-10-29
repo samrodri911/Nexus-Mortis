@@ -7,6 +7,7 @@ class GenerationStatistics {
     required this.generationDurationMs,
     required this.generatedClues,
     required this.remainingClues,
+    this.rejectionCounts = const {},
   });
 
   /// Número de intentos requeridos para generar un puzzle válido.
@@ -26,4 +27,7 @@ class GenerationStatistics {
 
   /// Cantidad final de pistas tras la poda.
   final int remainingClues;
+
+  /// Conteo desglosado de motivos de rechazo durante los intentos de generación.
+  final Map<String, int> rejectionCounts;
 }
