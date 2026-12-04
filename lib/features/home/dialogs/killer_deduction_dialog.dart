@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
+import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/results/models/game_result.dart';
 
-/// Diálogo temático interactivo para la deducción y acusación formal del asesino.
+/// Expediente solemne de acusación final del asesino.
 class KillerDeductionDialog extends StatefulWidget {
   const KillerDeductionDialog({
     super.key,
@@ -24,192 +28,253 @@ class _KillerDeductionDialogState extends State<KillerDeductionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // Excluir a la víctima de la lista de sospechosos a acusar
     final accusedCandidates = widget.caseData.suspects
         .where((s) => s.id != widget.caseData.victimId)
         .toList();
 
     return Dialog(
-      backgroundColor: const Color(0xFF1A1A24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFF8B0000), width: 2),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.fingerprint, color: Color(0xFFFF4444), size: 28),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    '¿QUIÉN ES EL ASESINO?',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.5,
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: BrassCornerFrame(
+          backgroundColor: NexusColors.deskWalnut,
+          accentColor: NexusColors.waxBright,
+          padding: const EdgeInsets.all(20),
+          shadows: NexusTokens.shadowDossier,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const WaxSealBadge(
+                    size: 42,
+                    color: NexusColors.waxCrimson,
+                    rimColor: NexusColors.brassBright,
+                    icon: Icons.fingerprint_rounded,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ACUSACIÓN FORMAL',
+                          style: NexusTokens.archivalCode.copyWith(
+                            color: NexusColors.waxBright,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '¿QUIÉN ES EL ASESINO?',
+                          style: NexusTokens.displayMedium.copyWith(fontSize: 17),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white54, size: 20),
-                  onPressed: _isProcessing ? null : () => Navigator.of(context).pop(null),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Has deducido las posiciones del tablero. Basándote en la zona donde se encontraba la víctima, acusa formalmente al culpable.',
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: 13,
-                height: 1.3,
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            if (_errorMessage != null) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF441111),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.red.shade700),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _errorMessage!,
-                        style: const TextStyle(color: Colors.white, fontSize: 12),
-                      ),
+                  IconButton(
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: NexusColors.textMuted,
+                      size: 20,
                     ),
-                  ],
+                    onPressed:
+                        _isProcessing ? null : () => Navigator.of(context).pop(null),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: NexusColors.parchmentBase,
+                  borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+                  border: Border.all(color: NexusColors.parchmentShadow),
+                ),
+                child: Text(
+                  'Has reconstruido las posiciones del plano. Basándote en la habitación donde se encontraba la víctima, señala al culpable.',
+                  style: NexusTokens.bodyPrimary.copyWith(
+                    color: NexusColors.inkCharcoal,
+                    fontSize: 12.5,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
-            ],
 
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: accusedCandidates.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
-                  final suspect = accusedCandidates[index];
-                  final isSelected = _selectedSuspectId == suspect.id;
-
-                  return InkWell(
-                    onTap: _isProcessing
-                        ? null
-                        : () {
-                            setState(() {
-                              _selectedSuspectId = suspect.id;
-                              _errorMessage = null;
-                            });
-                          },
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: isSelected ? const Color(0xFF3B1E2B) : const Color(0xFF242434),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: isSelected ? const Color(0xFFFF5555) : const Color(0xFF3E3E55),
-                          width: isSelected ? 2 : 1,
+              if (_errorMessage != null) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: NexusColors.waxDark,
+                    borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+                    border: Border.all(color: NexusColors.waxBright),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        color: NexusColors.waxBright,
+                        size: 19,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: NexusTokens.bodySecondary.copyWith(
+                            color: NexusColors.textIvory,
+                          ),
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 16,
-                            backgroundColor: isSelected ? const Color(0xFFFF5555) : const Color(0xFF444460),
-                            child: Text(
-                              suspect.name.isNotEmpty ? suspect.name[0] : '?',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                            ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: accusedCandidates.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final suspect = accusedCandidates[index];
+                    final isSelected = _selectedSuspectId == suspect.id;
+
+                    return InkWell(
+                      onTap: _isProcessing
+                          ? null
+                          : () {
+                              NexusAudioService.instance.playSfx(NexusSfx.select);
+                              setState(() {
+                                _selectedSuspectId = suspect.id;
+                                _errorMessage = null;
+                              });
+                            },
+                      borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+                      child: AnimatedContainer(
+                        duration: NexusTokens.animFast,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? const Color(0xFF35191C)
+                              : NexusColors.deskCedar,
+                          borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+                          border: Border.all(
+                            color: isSelected
+                                ? NexusColors.waxBright
+                                : NexusColors.deskBorder,
+                            width: isSelected ? 1.8 : 1.0,
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              suspect.name,
-                              style: TextStyle(
-                                color: isSelected ? Colors.white : Colors.white70,
-                                fontSize: 15,
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                        ),
+                        child: Row(
+                          children: [
+                            SuspectAvatarWidget(
+                              suspectId: suspect.id,
+                              suspectName: suspect.name,
+                              victimId: widget.caseData.victimId,
+                              size: 42,
+                              isSelected: isSelected,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                suspect.name,
+                                style: NexusTokens.dossierTitle.copyWith(
+                                  color: isSelected
+                                      ? NexusColors.textIvory
+                                      : NexusColors.textParchment,
+                                  fontSize: 15.5,
+                                ),
                               ),
                             ),
-                          ),
-                          if (isSelected)
-                            const Icon(Icons.check_circle, color: Color(0xFFFF5555), size: 20),
-                        ],
+                            if (isSelected)
+                              const Icon(
+                                Icons.gavel_rounded,
+                                color: NexusColors.waxBright,
+                                size: 20,
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
-            ElevatedButton(
-              onPressed: (_selectedSuspectId == null || _isProcessing)
-                  ? null
-                  : () async {
-                      setState(() {
-                        _isProcessing = true;
-                        _errorMessage = null;
-                      });
+              ElevatedButton(
+                onPressed: (_selectedSuspectId == null || _isProcessing)
+                    ? null
+                    : () async {
+                        setState(() {
+                          _isProcessing = true;
+                          _errorMessage = null;
+                        });
 
-                      try {
-                        final result = await widget.onAccuse(_selectedSuspectId!);
+                        try {
+                          final result = await widget.onAccuse(_selectedSuspectId!);
 
-                        if (!context.mounted) return;
+                          if (!context.mounted) return;
 
-                        if (result != null) {
-                          Navigator.of(context).pop(result);
-                        } else {
+                          if (result != null) {
+                            NexusAudioService.instance.playSfx(NexusSfx.solved);
+                            Navigator.of(context).pop(result);
+                          } else {
+                            NexusAudioService.instance.playSfx(NexusSfx.error);
+                            setState(() {
+                              _isProcessing = false;
+                              _errorMessage =
+                                  'Acusación incorrecta. Recuerda: el culpable estaba a solas en la misma habitación que la víctima.';
+                            });
+                          }
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          NexusAudioService.instance.playSfx(NexusSfx.error);
                           setState(() {
                             _isProcessing = false;
-                            _errorMessage = 'Acusación incorrecta. Recuerda: el asesino debe estar en la misma zona que la víctima.';
+                            _errorMessage =
+                                'Ocurrió un error al procesar la acusación: $e';
                           });
                         }
-                      } catch (e) {
-                        if (!context.mounted) return;
-                        setState(() {
-                          _isProcessing = false;
-                          _errorMessage = 'Ocurrió un error al procesar la acusación: $e';
-                        });
-                      }
-                    },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF8B0000),
-                disabledBackgroundColor: const Color(0xFF442222),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: _isProcessing
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Text(
-                      'ACUSAR AL SOSPECHOSO',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
-                      ),
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: NexusColors.waxCrimson,
+                  foregroundColor: NexusColors.textIvory,
+                  disabledBackgroundColor: NexusColors.deskMahogany,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+                    side: BorderSide(
+                      color: _selectedSuspectId != null
+                          ? NexusColors.brassBright
+                          : NexusColors.deskBorder,
                     ),
-            ),
-          ],
+                  ),
+                ),
+                child: _isProcessing
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: NexusColors.textIvory,
+                        ),
+                      )
+                    : const Text(
+                        'ACUSAR AL SOSPECHOSO',
+                        style: TextStyle(
+                          color: NexusColors.textIvory,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

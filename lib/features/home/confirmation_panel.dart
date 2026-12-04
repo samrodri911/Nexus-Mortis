@@ -1,17 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
+import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 
-/// Panel de confirmación del sospechoso seleccionado.
+/// Barra contextual de sellado y confirmación del sospechoso seleccionado.
 ///
-/// Permite confirmar la posición del sospechoso activo (si tiene exactamente
-/// 1 candidato) y deshacerla si ya fue confirmada.
-///
-/// Se actualiza reactivamente usando [ValueListenableBuilder] sobre
-/// [BoardController.version], sin necesidad de polling.
+/// Permite estampar el medallón definitivo de un sospechoso cuando tiene
+/// exactamente 1 celda candidata, o levantar el sello para corregir.
 class ConfirmationPanel extends StatelessWidget {
   const ConfirmationPanel({super.key, required this.controller});
 
   final BoardController controller;
+
+  int _candidateCount(String suspectId) {
+    int count = 0;
+    for (final row in controller.cells) {
+      for (final cell in row) {
+        if (cell.candidateSuspectIds.contains(suspectId)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,45 +31,98 @@ class ConfirmationPanel extends StatelessWidget {
       valueListenable: controller.version,
       builder: (context, _, _) {
         final suspect = controller.selectedSuspect;
-
         if (suspect == null) {
           return const SizedBox.shrink();
         }
 
         final alreadyConfirmed = controller.isSuspectConfirmed(suspect.id);
         final canConfirm = controller.canConfirmSelectedSuspect();
+        final cands = _candidateCount(suspect.id);
+
+        final statusHint = alreadyConfirmed
+            ? 'Ubicación sellada en el plano'
+            : canConfirm
+                ? '1 celda posible — listo para sellar'
+                : cands == 0
+                    ? 'Marca 1 celda posible para confirmar'
+                    : '$cands celdas posibles (deja 1 para confirmar)';
 
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          color: const Color(0xFF0E0E16),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: const BoxDecoration(
+            color: NexusColors.deskWalnut,
+            border: Border(
+              bottom: BorderSide(color: NexusColors.deskBorder, width: 1.0),
+            ),
+          ),
           child: Row(
             children: [
-              // Nombre del sospechoso activo
-              Text(
-                suspect.name,
-                style: const TextStyle(
-                  color: Color(0xFFCCCCFF),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
+              Icon(
+                alreadyConfirmed
+                    ? Icons.verified_rounded
+                    : canConfirm
+                        ? Icons.workspace_premium_rounded
+                        : Icons.pin_drop_outlined,
+                size: 16,
+                color: alreadyConfirmed
+                    ? NexusColors.emeraldBright
+                    : canConfirm
+                        ? NexusColors.brassBright
+                        : NexusColors.textMuted,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      suspect.name,
+                      style: NexusTokens.dossierTitle.copyWith(fontSize: 13),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      statusHint,
+                      style: NexusTokens.bodySecondary.copyWith(
+                        fontSize: 10.5,
+                        color: canConfirm
+                            ? NexusColors.brassBright
+                            : alreadyConfirmed
+                                ? NexusColors.emeraldBright
+                                : NexusColors.textMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
-              const Spacer(),
-              // Botón Confirmar (solo si NO está confirmado)
+              const SizedBox(width: 8),
               if (!alreadyConfirmed)
-                _ActionButton(
-                  label: '✓ Confirmar',
+                _SealActionButton(
+                  icon: Icons.check_rounded,
+                  label: 'Confirmar',
                   enabled: canConfirm,
-                  color: const Color(0xFFB8860B),
-                  onTap: () => controller.confirmSelectedSuspect(),
+                  accent: NexusColors.brassPrimary,
+                  onTap: () {
+                    final ok = controller.confirmSelectedSuspect();
+                    if (ok) {
+                      NexusAudioService.instance.playSfx(NexusSfx.confirm);
+                    }
+                  },
                 ),
-              // Botón Deshacer (solo si YA está confirmado)
               if (alreadyConfirmed)
-                _ActionButton(
-                  label: '↩ Deshacer',
+                _SealActionButton(
+                  icon: Icons.undo_rounded,
+                  label: 'Deshacer',
                   enabled: true,
-                  color: const Color(0xFF885555),
-                  onTap: () => controller.unconfirmSuspect(suspect.id),
+                  accent: NexusColors.waxBright,
+                  onTap: () {
+                    NexusAudioService.instance.playSfx(NexusSfx.select);
+                    controller.unconfirmSuspect(suspect.id);
+                  },
                 ),
             ],
           ),
@@ -67,40 +132,52 @@ class ConfirmationPanel extends StatelessWidget {
   }
 }
 
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
+class _SealActionButton extends StatelessWidget {
+  const _SealActionButton({
+    required this.icon,
     required this.label,
     required this.enabled,
-    required this.color,
+    required this.accent,
     required this.onTap,
   });
 
+  final IconData icon;
   final String label;
   final bool enabled;
-  final Color color;
+  final Color accent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final fg = enabled ? NexusColors.textIvory : NexusColors.textDisabled;
     return GestureDetector(
       onTap: enabled ? onTap : null,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        duration: NexusTokens.animFast,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: enabled ? color.withValues(alpha: 0.2) : Colors.transparent,
-          borderRadius: BorderRadius.circular(4),
+          color: enabled ? accent.withAlpha(42) : NexusColors.deskMahogany,
+          borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
           border: Border.all(
-            color: enabled ? color : const Color(0xFF333333),
+            color: enabled ? accent : NexusColors.deskBorder,
+            width: enabled ? 1.3 : 1.0,
           ),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: enabled ? color : const Color(0xFF444444),
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: enabled ? accent : fg),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                color: fg,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ],
         ),
       ),
     );

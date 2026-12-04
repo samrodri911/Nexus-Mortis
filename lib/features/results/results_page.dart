@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
+import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/achievements/models/achievement_definition.dart';
 import 'package:nexus_mortis/game/results/models/game_result.dart';
 
-/// Pantalla de presentación cinematográfica y moderna para los resultados de la partida.
+/// Presentación solemne del informe final al cerrar un caso exitosamente.
 class ResultsPage extends StatefulWidget {
   const ResultsPage({
     super.key,
@@ -34,37 +38,32 @@ class _ResultsPageState extends State<ResultsPage>
     super.initState();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 1350),
     );
 
     _headerFade = CurvedAnimation(
       parent: _animController,
-      curve: const Interval(0.0, 0.3, curve: Curves.easeOut),
+      curve: const Interval(0.0, 0.30, curve: Curves.easeOut),
     );
-
     _starsScale = CurvedAnimation(
       parent: _animController,
-      curve: const Interval(0.2, 0.6, curve: Curves.elasticOut),
+      curve: const Interval(0.18, 0.58, curve: Curves.easeOutBack),
     );
-
     _metricsFade = CurvedAnimation(
       parent: _animController,
-      curve: const Interval(0.4, 0.7, curve: Curves.easeOut),
+      curve: const Interval(0.38, 0.70, curve: Curves.easeOut),
     );
-
     _rewardsScale = CurvedAnimation(
       parent: _animController,
-      curve: const Interval(0.6, 0.85, curve: Curves.easeOutBack),
+      curve: const Interval(0.58, 0.85, curve: Curves.easeOutBack),
     );
-
     _achievementsSlide = CurvedAnimation(
       parent: _animController,
-      curve: const Interval(0.75, 0.95, curve: Curves.easeOut),
+      curve: const Interval(0.72, 0.95, curve: Curves.easeOut),
     );
-
     _buttonFade = CurvedAnimation(
       parent: _animController,
-      curve: const Interval(0.85, 1.0, curve: Curves.easeIn),
+      curve: const Interval(0.84, 1.0, curve: Curves.easeIn),
     );
 
     _animController.forward();
@@ -87,243 +86,287 @@ class _ResultsPageState extends State<ResultsPage>
     final res = widget.result;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF121214),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // 1. Título
-                  FadeTransition(
-                    opacity: _headerFade,
-                    child: Column(
-                      children: [
-                        const Icon(
-                          Icons.verified,
-                          color: Colors.amber,
-                          size: 48,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'CASO RESUELTO',
-                          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                color: Colors.amber,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 2.0,
+      backgroundColor: NexusColors.deskMahogany,
+      body: DeskAtmosphereBackground(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 28),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: BrassCornerFrame(
+                  backgroundColor: NexusColors.deskWalnut,
+                  accentColor: NexusColors.brassPrimary,
+                  padding: const EdgeInsets.fromLTRB(22, 26, 22, 24),
+                  shadows: NexusTokens.shadowDossier,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      // 1. Sello de Lacre y Encabezado Editorial
+                      FadeTransition(
+                        opacity: _headerFade,
+                        child: Column(
+                          children: [
+                            const WaxSealBadge(
+                              size: 62,
+                              color: NexusColors.waxCrimson,
+                              rimColor: NexusColors.brassBright,
+                              icon: Icons.verified_rounded,
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'ARCHIVO FORENSE CERRADO',
+                              style: NexusTokens.sectionOverline,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'CASO RESUELTO',
+                              style: NexusTokens.displayLarge.copyWith(
+                                color: NexusColors.brassBright,
                               ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Expediente: ${res.caseId.toUpperCase()}',
+                              style: NexusTokens.archivalCode.copyWith(
+                                color: NexusColors.textMuted,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Expediente: ${res.caseId}',
-                          style: const TextStyle(
-                            color: Colors.white54,
-                            fontSize: 14,
+                      ),
+
+                      const SizedBox(height: 22),
+
+                      // 2. Calificación de Estrellas en Latón Brillante
+                      ScaleTransition(
+                        scale: _starsScale,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NexusColors.deskAbyss.withAlpha(160),
+                            borderRadius: BorderRadius.circular(30),
+                            border: Border.all(color: NexusColors.brassBurnished),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: List.generate(3, (index) {
+                                final isEarned = index < res.stars;
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                                  child: Icon(
+                                    isEarned ? Icons.star_rounded : Icons.star_border_rounded,
+                                    color: isEarned
+                                        ? NexusColors.brassBright
+                                        : NexusColors.textDisabled,
+                                    size: 40,
+                                  ),
+                                );
+                              }),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 22),
+
+                      // 3. Acta de Métricas sobre Pergamino
+                      FadeTransition(
+                        opacity: _metricsFade,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 16,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NexusColors.parchmentBase,
+                            borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+                            border: Border.all(color: NexusColors.parchmentShadow),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _MetricItem(
+                                  icon: Icons.timer_outlined,
+                                  label: 'Tiempo',
+                                  value: _formatDuration(res.duration),
+                                ),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 36,
+                                color: NexusColors.parchmentShadow,
+                              ),
+                              Expanded(
+                                child: _MetricItem(
+                                  icon: Icons.lightbulb_outline_rounded,
+                                  label: 'Ayudas',
+                                  value: '${res.hintsUsed}',
+                                ),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 36,
+                                color: NexusColors.parchmentShadow,
+                              ),
+                              Expanded(
+                                child: _MetricItem(
+                                  icon: Icons.error_outline_rounded,
+                                  label: 'Errores',
+                                  value: '${res.mistakes}',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // 4. Honorarios y Estrellas Obtenidas
+                      ScaleTransition(
+                        scale: _rewardsScale,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NexusColors.deskCedar,
+                            borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+                            border: Border.all(color: NexusColors.brassBurnished),
+                          ),
+                          child: Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 18,
+                            runSpacing: 8,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.monetization_on_rounded,
+                                    color: NexusColors.brassBright,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      '+${res.coinsEarned} Monedas',
+                                      style: NexusTokens.dossierTitle.copyWith(
+                                        color: NexusColors.brassBright,
+                                        fontSize: 14.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    color: NexusColors.brassBright,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      '+${res.stars} Estrellas',
+                                      style: NexusTokens.dossierTitle.copyWith(
+                                        color: NexusColors.brassBright,
+                                        fontSize: 14.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // 5. Condecoraciones Desbloqueadas
+                      if (widget.unlockedAchievements.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        FadeTransition(
+                          opacity: _achievementsSlide,
+                          child: Column(
+                            children: widget.unlockedAchievements.map((ach) {
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: NexusColors.emeraldSurface,
+                                  borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+                                  border: Border.all(color: NexusColors.emeraldBright),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.military_tech_rounded,
+                                      color: NexusColors.brassBright,
+                                      size: 26,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '¡CONDECORACIÓN: ${ach.title.toUpperCase()}!',
+                                            style: NexusTokens.archivalCode.copyWith(
+                                              color: NexusColors.brassBright,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            ach.description,
+                                            style: NexusTokens.bodySecondary.copyWith(
+                                              color: NexusColors.textIvory,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
                           ),
                         ),
                       ],
-                    ),
-                  ),
 
-                  const SizedBox(height: 28),
+                      const SizedBox(height: 24),
 
-                  // 2. Estrellas
-                  ScaleTransition(
-                    scale: _starsScale,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(3, (index) {
-                        final isEarned = index < res.stars;
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: Icon(
-                            isEarned ? Icons.star : Icons.star_border,
-                            color: isEarned ? Colors.amber : Colors.white24,
-                            size: 44,
+                      // 6. Botón Continuar
+                      FadeTransition(
+                        opacity: _buttonFade,
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () {
+                              NexusAudioService.instance.playSfx(NexusSfx.paper);
+                              widget.onContinue(context);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 15),
+                            ),
+                            child: const Text('CONTINUAR'),
                           ),
-                        );
-                      }),
-                    ),
-                  ),
-
-                  const SizedBox(height: 28),
-
-                  // 3. Métricas de la partida
-                  FadeTransition(
-                    opacity: _metricsFade,
-                    child: Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1E1E24),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: Colors.amber.withValues(alpha: 0.2),
                         ),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _MetricItem(
-                            icon: Icons.timer_outlined,
-                            label: 'Tiempo',
-                            value: _formatDuration(res.duration),
-                          ),
-                          _MetricItem(
-                            icon: Icons.lightbulb_outline,
-                            label: 'Pistas',
-                            value: '${res.hintsUsed}',
-                          ),
-                          _MetricItem(
-                            icon: Icons.cancel_outlined,
-                            label: 'Errores',
-                            value: '${res.mistakes}',
-                          ),
-                        ],
-                      ),
-                    ),
+                    ],
                   ),
-
-                  const SizedBox(height: 20),
-
-                  // 4. Recompensas obtenidas
-                  ScaleTransition(
-                    scale: _rewardsScale,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 16,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.amber.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Colors.amber.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.monetization_on,
-                            color: Colors.amber,
-                            size: 24,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '+${res.coinsEarned} Monedas',
-                            style: const TextStyle(
-                              color: Colors.amber,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                          const SizedBox(width: 24),
-                          const Icon(
-                            Icons.star,
-                            color: Colors.amber,
-                            size: 24,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '+${res.stars} Estrellas',
-                            style: const TextStyle(
-                              color: Colors.amber,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // 5. Logros desbloqueados (si hay)
-                  if (widget.unlockedAchievements.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    FadeTransition(
-                      opacity: _achievementsSlide,
-                      child: Column(
-                        children: widget.unlockedAchievements.map((ach) {
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF2A2418),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: Colors.amber.withValues(alpha: 0.6),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.emoji_events,
-                                  color: Colors.amber,
-                                  size: 28,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '¡LOGRO DESBLOQUEADO: ${ach.title.toUpperCase()}!',
-                                        style: const TextStyle(
-                                          color: Colors.amber,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        ach.description,
-                                        style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 32),
-
-                  // 6. Botón Continuar
-                  FadeTransition(
-                    opacity: _buttonFade,
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: () => widget.onContinue(context),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.amber,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(vertical: 18),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          textStyle: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.0,
-                          ),
-                        ),
-                        child: const Text('CONTINUAR'),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -348,19 +391,21 @@ class _MetricItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Icon(icon, color: Colors.amber, size: 24),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white60, fontSize: 12),
-        ),
+        Icon(icon, color: NexusColors.inkSepia, size: 20),
         const SizedBox(height: 4),
         Text(
+          label,
+          style: NexusTokens.bodySecondary.copyWith(
+            color: NexusColors.inkMuted,
+            fontSize: 11,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
           value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
+          style: NexusTokens.dossierTitle.copyWith(
+            color: NexusColors.inkCharcoal,
+            fontSize: 15.5,
           ),
         ),
       ],

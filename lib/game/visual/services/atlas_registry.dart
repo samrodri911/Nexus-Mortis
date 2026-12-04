@@ -39,11 +39,20 @@ class AtlasRegistry {
       regions: {},
     ));
 
-    // 4. Definiciones de suelos y arquitectura preparadas para el futuro
+    // 4. Atlas real de suelos arquitectónicos (1024x512, 8 texturas 256x256)
     registerAtlas(const TextureAtlas(
       id: 'floors_general',
       assetPath: 'assets/game/atlases/floors/floors_sheet.png',
-      regions: {},
+      regions: {
+        'wood_parquet': SpriteRegion(name: 'wood_parquet', x: 0, y: 0, width: 256, height: 256),
+        'wood_planks': SpriteRegion(name: 'wood_planks', x: 256, y: 0, width: 256, height: 256),
+        'marble_hall': SpriteRegion(name: 'marble_hall', x: 512, y: 0, width: 256, height: 256),
+        'stone_ancient': SpriteRegion(name: 'stone_ancient', x: 768, y: 0, width: 256, height: 256),
+        'tile_checkerboard': SpriteRegion(name: 'tile_checkerboard', x: 0, y: 256, width: 256, height: 256),
+        'carpet_lounge': SpriteRegion(name: 'carpet_lounge', x: 256, y: 256, width: 256, height: 256),
+        'garden_soil': SpriteRegion(name: 'garden_soil', x: 512, y: 256, width: 256, height: 256),
+        'water_pond': SpriteRegion(name: 'water_pond', x: 768, y: 256, width: 256, height: 256),
+      },
     ));
     registerAtlas(const TextureAtlas(
       id: 'architecture_general',
@@ -90,7 +99,6 @@ class AtlasRegistry {
     for (final definition in _definitions.values) {
       if (definition.regions.isEmpty &&
           definition.id != FurnitureCatalog.kitchenAtlasId) {
-        // No intentar precargar definiciones vacías de placeholders
         continue;
       }
       try {

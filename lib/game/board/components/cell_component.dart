@@ -3,218 +3,350 @@ import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
-import 'package:nexus_mortis/game/board/components/architectural_furniture_renderer.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/game/board/models/cell_annotation.dart';
 import 'package:nexus_mortis/game/board/models/cell_data.dart';
 import 'package:nexus_mortis/game/clues/models/suspect_data.dart';
+import 'package:nexus_mortis/game/visual/services/portrait_sprite_cache.dart';
 
-/// Componente visual de una celda del tablero.
+/// Componente visual interactivo de una celda del tablero.
 ///
 /// Responsabilidades:
-/// - Delegar el dibujo de objetos lógicos a [ArchitecturalFurnitureRenderer] / [FurnitureLayerComponent].
-/// - Renderizar confirmación como medallón/ficha de evidencia detective con alta jerarquía.
-/// - Renderizar candidatos en carbón nítido con cápsula azul detective para el sospechoso activo.
-/// - Renderizar marcas de eliminación (X manual roja y Auto-X lápiz).
-/// - Notificar al padre cuando el jugador toca la celda.
+/// - Delegar el dibujo de objetos lógicos a [FurnitureLayerComponent] (sin dibujar nada en `render` si `isBlocked`).
+/// - Renderizar confirmación como medallón artesanal con retrato ilustrado, bisel de latón y sello.
+/// - Renderizar candidatos con código cromático por sospechoso y cápsula activa iluminada.
+/// - Renderizar marcas de eliminación (X manual en tinta carmín y Auto-X en grafito).
+/// - Ejecutar microanimaciones fluidas al marcar, descartar o confirmar en tiempo real.
 class CellComponent extends PositionComponent with TapCallbacks {
   CellComponent({
     required this.cellData,
     required this.onTapped,
     required this.getActiveSuspectId,
     required this.allSuspects,
+    this.victimId,
     this.objectLabel,
+    this.onBlockedTapped,
     required super.position,
     required super.size,
   }) {
     priority = 30;
+    _syncSnapshot();
   }
 
   final CellData cellData;
   final void Function(int row, int col) onTapped;
   final String? Function() getActiveSuspectId;
   final List<SuspectData> allSuspects;
+  final String? victimId;
   final String? objectLabel;
+  final void Function(String objectId, String? label)? onBlockedTapped;
 
-  // Jerarquía visual sobre plano claro arquitectónico
-  // Manual X: rojo carmín nítido
-  static const _colorEliminatedX = ui.Color(0xFFC62828);
-  // Auto X: lápiz de grafito suave
-  static const _colorAutoX = ui.Color(0xFF8C8D94);
+  // Tintas de deducción sobre plano arquitectónico
+  static const _colorEliminatedX = ui.Color(0xFFB82528);
+  static const _colorEliminatedShadow = ui.Color(0x28561012);
+  static const _colorAutoX = ui.Color(0xFF8C8479);
 
-  // Ficha de evidencia confirmada (medallón detective)
-  static const _colorConfirmedMedalBg = ui.Color(0xFF1B1C22);
-  static const _colorConfirmedOuterRim = ui.Color(0xFFC5A059);
-  static const _colorConfirmedInnerRim = ui.Color(0xFFE5C88A);
-  static const _colorConfirmedText = ui.Color(0xFFFAF6EE);
-  static const _colorConfirmedBadgeBg = ui.Color(0xFF1B5E20);
-  static const _colorConfirmedBadgeText = ui.Color(0xFFE8F5E9);
+  // Medallón confirmado
+  static const _colorMedalDark = ui.Color(0xFF1B1512);
+  static const _colorBrassOuter = NexusColors.brassPrimary;
+  static const _colorBrassInner = NexusColors.brassBright;
+  static const _colorConfirmedText = NexusColors.parchmentLight;
 
-  // Candidatos sobre plano claro
-  static const _colorCandidateText = ui.Color(0xFF2C2D35); // Carbón nítido
-  static const _colorCandidateActiveBox = ui.Color(0xFF1565C0); // Azul detective
-  static const _colorCandidateActiveBorder = ui.Color(0xFF64B5F6);
-  static const _colorCandidateActiveText = ui.Color(0xFFFFFFFF);
+  // Candidatos
+  static const _colorCandidateText = NexusColors.inkCharcoal;
+
+  // Estado previo para disparar microanimaciones solo ante cambios en vivo
+  String? _prevConfirmedId;
+  CellAnnotation _prevAnnotation = CellAnnotation.none;
+  int _prevCandidateCount = 0;
+
+  double _stampProgress = 1.0; // 0..1 para animación de confirmación
+  double _inkProgress = 1.0;   // 0..1 para animación de trazo X / candidato
+  double _tapRipple = 1.0;     // 0..1 para pulso sutil al tocar
+
+  void _syncSnapshot() {
+    _prevConfirmedId = cellData.confirmedSuspectId;
+    _prevAnnotation = cellData.annotation;
+    _prevCandidateCount = cellData.candidateSuspectIds.length;
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+
+    // Detectar transiciones de estado para animar con respuesta inmediata
+    if (cellData.confirmedSuspectId != _prevConfirmedId) {
+      if (cellData.confirmedSuspectId != null) {
+        _stampProgress = 0.0;
+      }
+      _prevConfirmedId = cellData.confirmedSuspectId;
+    }
+
+    if (cellData.annotation != _prevAnnotation) {
+      if (cellData.annotation == CellAnnotation.eliminated) {
+        _inkProgress = 0.0;
+      }
+      _prevAnnotation = cellData.annotation;
+    }
+
+    if (cellData.candidateSuspectIds.length != _prevCandidateCount) {
+      if (cellData.candidateSuspectIds.length > _prevCandidateCount) {
+        _tapRipple = 0.0;
+      }
+      _prevCandidateCount = cellData.candidateSuspectIds.length;
+    }
+
+    if (_stampProgress < 1.0) {
+      _stampProgress = (_stampProgress + dt * 4.8).clamp(0.0, 1.0);
+    }
+    if (_inkProgress < 1.0) {
+      _inkProgress = (_inkProgress + dt * 6.2).clamp(0.0, 1.0);
+    }
+    if (_tapRipple < 1.0) {
+      _tapRipple = (_tapRipple + dt * 5.5).clamp(0.0, 1.0);
+    }
+  }
 
   @override
   void render(ui.Canvas canvas) {
     final w = size.x;
     final h = size.y;
 
-    // 1. Celdas Bloqueadas (Mobiliario arquitectónico delegado a FurnitureLayerComponent en Priority 10,
-    // sin cajas de texto ni etiquetas residuales debajo de los muebles).
+    // 1. Celdas Bloqueadas: delegadas íntegramente a FurnitureLayerComponent (Priority 10).
     if (cellData.isBlocked) {
       return;
     }
 
-    // 2. Celda Confirmada (Máxima prioridad visual - Ficha de evidencia)
+    // Pulso sutil de retroalimentación táctil
+    if (_tapRipple < 1.0) {
+      final ease = 1.0 - _tapRipple;
+      canvas.drawRect(
+        ui.Rect.fromLTWH(2, 2, w - 4, h - 4),
+        ui.Paint()..color = NexusColors.brassPrimary.withAlpha((ease * 48).round()),
+      );
+    }
+
+    // 2. Celda Confirmada (Medallón de evidencia con retrato y lacre)
     if (cellData.confirmedSuspectId != null) {
       _renderConfirmed(canvas, w, h);
       return;
     }
 
-    // 3. Auto-X (visual sutil, ayuda del sistema)
+    // 3. Auto-X (trazo fino de grafito del sistema)
     if (cellData.isAutoEliminated) {
       _renderAutoX(canvas, w, h);
     }
 
-    // 4. Marca X Manual (deducción del jugador)
+    // 4. Marca X Manual (tinta estilográfica carmín con trazo progresivo)
     if (cellData.annotation == CellAnnotation.eliminated) {
       _renderEliminatedX(canvas, w, h);
     }
 
-    // 5. Candidatos (Mini-cuadrícula de alta legibilidad)
+    // 5. Candidatos (mini-cuadrícula con color de expediente por sospechoso)
     if (cellData.isFree && cellData.candidateSuspectIds.isNotEmpty) {
       _renderCandidates(canvas, w, h);
     }
   }
 
-  /// Dibuja la ficha/medallón de evidencia detective con inicial y checkmark.
   void _renderConfirmed(ui.Canvas canvas, double w, double h) {
     final suspectId = cellData.confirmedSuspectId!;
     final suspect = allSuspects.firstWhere(
       (s) => s.id == suspectId,
       orElse: () => SuspectData(id: suspectId, name: '?'),
     );
+    final profile = SuspectVisualProfile.resolve(
+      suspect.id,
+      suspect.name,
+      victimId: victimId,
+    );
     final initial = suspect.name.isNotEmpty ? suspect.name[0].toUpperCase() : '?';
 
     final center = ui.Offset(w / 2, h / 2);
-    final radius = min(w, h) * 0.38;
+    final baseRadius = min(w, h) * 0.40;
 
-    // Sombra suave proyectada del medallón
+    // Curva elástica sutil al estampar el medallón
+    final t = _stampProgress;
+    final scale = t >= 1.0 ? 1.0 : (0.72 + 0.34 * sin(t * pi * 0.78)).clamp(0.72, 1.06);
+    final radius = baseRadius * scale;
+
+    canvas.save();
+
+    // Sombra proyectada cálida sobre el plano
     canvas.drawCircle(
-      center + const ui.Offset(0, 2.0),
+      center + const ui.Offset(0, 2.5),
       radius,
-      ui.Paint()..color = const ui.Color(0x38000000),
+      ui.Paint()
+        ..color = const ui.Color(0x520B0705)
+        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 2.5),
     );
 
-    // Fondo oscuro profundo del medallón
+    // Halo sutil si este sospechoso está seleccionado actualmente
+    final isSelected = getActiveSuspectId() == suspectId;
+    if (isSelected) {
+      canvas.drawCircle(
+        center,
+        radius + 3.0,
+        ui.Paint()
+          ..color = NexusColors.brassPrimary.withAlpha(90)
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = 2.5,
+      );
+    }
+
+    // Fondo oscuro noble del medallón
     canvas.drawCircle(
       center,
       radius,
-      ui.Paint()..color = _colorConfirmedMedalBg,
+      ui.Paint()..color = profile.isVictim ? const ui.Color(0xFF2B1113) : _colorMedalDark,
     );
 
-    // Borde exterior dorado noble
+    // Retrato ilustrado circular si está en caché; fallback tipográfico si no
+    final portraitImg = PortraitSpriteCache.instance.getForSuspect(
+      suspect.id,
+      suspect.name,
+      victimId: victimId,
+    );
+
+    if (portraitImg != null) {
+      final imgRadius = radius - 2.0;
+      final dstRect = ui.Rect.fromCircle(center: center, radius: imgRadius);
+      canvas.save();
+      canvas.clipPath(ui.Path()..addOval(dstRect));
+      canvas.drawImageRect(
+        portraitImg,
+        ui.Rect.fromLTWH(
+          0,
+          0,
+          portraitImg.width.toDouble(),
+          portraitImg.height.toDouble(),
+        ),
+        dstRect,
+        ui.Paint()..filterQuality = ui.FilterQuality.medium,
+      );
+      canvas.restore();
+    } else {
+      final fontSize = radius * 1.02;
+      final pb = ui.ParagraphBuilder(
+        ui.ParagraphStyle(textAlign: ui.TextAlign.center, fontSize: fontSize),
+      )
+        ..pushStyle(ui.TextStyle(
+          color: _colorConfirmedText,
+          fontWeight: ui.FontWeight.bold,
+          fontFamily: 'Georgia',
+        ))
+        ..addText(initial);
+
+      final p = pb.build()..layout(ui.ParagraphConstraints(width: radius * 2));
+      canvas.drawParagraph(p, ui.Offset(center.dx - radius, center.dy - (p.height / 2)));
+    }
+
+    // Bisel exterior metálico (carmesí para víctima, latón bruñido para sospechosos)
+    final outerRimColor = profile.isVictim ? NexusColors.waxBright : _colorBrassOuter;
     canvas.drawCircle(
       center,
       radius,
       ui.Paint()
-        ..color = _colorConfirmedOuterRim
+        ..color = outerRimColor
         ..style = ui.PaintingStyle.stroke
-        ..strokeWidth = 2.2,
+        ..strokeWidth = 2.4,
     );
 
-    // Anillo interior fino dorado
+    // Anillo interior de color de identidad del sospechoso
     canvas.drawCircle(
       center,
-      radius - 2.5,
+      radius - 2.3,
       ui.Paint()
-        ..color = _colorConfirmedInnerRim
+        ..color = profile.isVictim ? _colorBrassInner : profile.accentColor.withAlpha(220)
         ..style = ui.PaintingStyle.stroke
-        ..strokeWidth = 0.8,
+        ..strokeWidth = 1.1,
     );
 
-    // Letra inicial del sospechoso en el centro
-    final fontSize = radius * 1.05;
-    final pb = ui.ParagraphBuilder(
-      ui.ParagraphStyle(textAlign: ui.TextAlign.center, fontSize: fontSize),
-    )
-      ..pushStyle(ui.TextStyle(
-        color: _colorConfirmedText,
-        fontWeight: ui.FontWeight.bold,
-        fontFamily: 'Roboto',
-      ))
-      ..addText(initial);
-
-    final p = pb.build()..layout(ui.ParagraphConstraints(width: radius * 2));
-    canvas.drawParagraph(p, ui.Offset(center.dx - radius, center.dy - (p.height / 2)));
-
-    // Badge pequeño de verificación (checkmark ✓) en la esquina inferior derecha del medallón
-    final badgeRadius = radius * 0.36;
+    // Sello inferior derecho de verificación con checkmark vectorial nítido
+    final badgeRadius = radius * 0.34;
     final badgeCenter = ui.Offset(
-      center.dx + radius * 0.65,
-      center.dy + radius * 0.65,
+      center.dx + radius * 0.66,
+      center.dy + radius * 0.66,
     );
 
-    // Sombra del badge
     canvas.drawCircle(
       badgeCenter + const ui.Offset(0, 1.0),
       badgeRadius,
-      ui.Paint()..color = const ui.Color(0x40000000),
+      ui.Paint()..color = const ui.Color(0x55000000),
     );
-    // Fondo esmeralda/verde detective
-    canvas.drawCircle(
-      badgeCenter,
-      badgeRadius,
-      ui.Paint()..color = _colorConfirmedBadgeBg,
-    );
-    // Borde fino del badge
     canvas.drawCircle(
       badgeCenter,
       badgeRadius,
       ui.Paint()
-        ..color = _colorConfirmedInnerRim
+        ..color = profile.isVictim ? NexusColors.waxCrimson : NexusColors.emeraldSeal,
+    );
+    canvas.drawCircle(
+      badgeCenter,
+      badgeRadius,
+      ui.Paint()
+        ..color = _colorBrassInner
         ..style = ui.PaintingStyle.stroke
         ..strokeWidth = 1.0,
     );
 
-    // Símbolo ✓
-    final checkPb = ui.ParagraphBuilder(
-      ui.ParagraphStyle(textAlign: ui.TextAlign.center, fontSize: badgeRadius * 1.3),
-    )
-      ..pushStyle(ui.TextStyle(
-        color: _colorConfirmedBadgeText,
-        fontWeight: ui.FontWeight.bold,
-      ))
-      ..addText('✓');
-
-    final checkP = checkPb.build()..layout(ui.ParagraphConstraints(width: badgeRadius * 2));
-    canvas.drawParagraph(
-      checkP,
-      ui.Offset(badgeCenter.dx - badgeRadius, badgeCenter.dy - (checkP.height / 2)),
+    // Checkmark vectorial de precisión (independiente de glifos de fuente)
+    final checkPath = ui.Path()
+      ..moveTo(badgeCenter.dx - badgeRadius * 0.42, badgeCenter.dy + badgeRadius * 0.02)
+      ..lineTo(badgeCenter.dx - badgeRadius * 0.10, badgeCenter.dy + badgeRadius * 0.34)
+      ..lineTo(badgeCenter.dx + badgeRadius * 0.46, badgeCenter.dy - badgeRadius * 0.30);
+    canvas.drawPath(
+      checkPath,
+      ui.Paint()
+        ..color = NexusColors.parchmentLight
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = (badgeRadius * 0.24).clamp(1.4, 2.2)
+        ..strokeCap = ui.StrokeCap.round
+        ..strokeJoin = ui.StrokeJoin.round,
     );
+
+    canvas.restore();
   }
 
-  /// Dibuja la X manual del jugador (rojo carmín nítido).
   void _renderEliminatedX(ui.Canvas canvas, double w, double h) {
+    final padding = min(w, h) * 0.23;
+    final p1Start = ui.Offset(padding, padding);
+    final p1End = ui.Offset(w - padding, h - padding);
+    final p2Start = ui.Offset(w - padding, padding);
+    final p2End = ui.Offset(padding, h - padding);
+
+    final shadowPaint = ui.Paint()
+      ..color = _colorEliminatedShadow
+      ..style = ui.PaintingStyle.stroke
+      ..strokeCap = ui.StrokeCap.round
+      ..strokeWidth = 3.2;
+
     final paint = ui.Paint()
       ..color = _colorEliminatedX
       ..style = ui.PaintingStyle.stroke
       ..strokeCap = ui.StrokeCap.round
-      ..strokeWidth = 2.4;
-    final padding = min(w, h) * 0.22;
-    canvas.drawLine(ui.Offset(padding, padding), ui.Offset(w - padding, h - padding), paint);
-    canvas.drawLine(ui.Offset(w - padding, padding), ui.Offset(padding, h - padding), paint);
+      ..strokeWidth = 2.5;
+
+    final t1 = (_inkProgress * 2.0).clamp(0.0, 1.0);
+    final t2 = ((_inkProgress - 0.45) / 0.55).clamp(0.0, 1.0);
+
+    if (t1 > 0) {
+      final cur1 = ui.Offset.lerp(p1Start, p1End, t1)!;
+      canvas.drawLine(p1Start + const ui.Offset(0, 1), cur1 + const ui.Offset(0, 1), shadowPaint);
+      canvas.drawLine(p1Start, cur1, paint);
+    }
+    if (t2 > 0) {
+      final cur2 = ui.Offset.lerp(p2Start, p2End, t2)!;
+      canvas.drawLine(p2Start + const ui.Offset(0, 1), cur2 + const ui.Offset(0, 1), shadowPaint);
+      canvas.drawLine(p2Start, cur2, paint);
+    }
   }
 
-  /// Dibuja la Auto-X generada por el sistema (lápiz de grafito).
   void _renderAutoX(ui.Canvas canvas, double w, double h) {
     final paint = ui.Paint()
       ..color = _colorAutoX
       ..style = ui.PaintingStyle.stroke
       ..strokeCap = ui.StrokeCap.round
-      ..strokeWidth = 1.4;
-    final padding = min(w, h) * 0.28;
+      ..strokeWidth = 1.35;
+    final padding = min(w, h) * 0.29;
     canvas.drawLine(ui.Offset(padding, padding), ui.Offset(w - padding, h - padding), paint);
     canvas.drawLine(ui.Offset(w - padding, padding), ui.Offset(padding, h - padding), paint);
   }
@@ -227,13 +359,14 @@ class CellComponent extends PositionComponent with TapCallbacks {
     final cols = sqrt(count).ceil();
     final rows = (count / cols).ceil();
 
-    final slotW = w / cols;
-    final slotH = h / rows;
+    final inset = min(w, h) * 0.08;
+    final innerW = max(1.0, w - inset * 2);
+    final innerH = max(1.0, h - inset * 2);
+    final slotW = innerW / cols;
+    final slotH = innerH / rows;
 
     for (var i = 0; i < count; i++) {
       final suspect = allSuspects[i];
-
-      // Solo dibujar si es un candidato real
       if (!cellData.candidateSuspectIds.contains(suspect.id)) {
         continue;
       }
@@ -241,53 +374,70 @@ class CellComponent extends PositionComponent with TapCallbacks {
       final row = i ~/ cols;
       final col = i % cols;
 
-      final cx = col * slotW + (slotW / 2);
-      final cy = row * slotH + (slotH / 2);
+      final cx = inset + col * slotW + (slotW / 2);
+      final cy = inset + row * slotH + (slotH / 2);
 
       final isActive = suspect.id == activeId;
+      final profile = SuspectVisualProfile.resolve(
+        suspect.id,
+        suspect.name,
+        victimId: victimId,
+      );
       final initial = suspect.name.isNotEmpty ? suspect.name[0].toUpperCase() : '?';
+      final boxSize = min(slotW, slotH) * 0.80;
 
-      // Si es el sospechoso activo: cápsula azul detective de alta visibilidad
       if (isActive) {
-        final boxSize = min(slotW, slotH) * 0.78;
         final boxRect = ui.Rect.fromCenter(
           center: ui.Offset(cx, cy),
           width: boxSize,
           height: boxSize,
         );
-        final rrect = ui.RRect.fromRectAndRadius(boxRect, const ui.Radius.circular(3.5));
+        final rrect = ui.RRect.fromRectAndRadius(boxRect, const ui.Radius.circular(4.0));
 
-        // Sombra de la cápsula activa
         canvas.drawRRect(
-          ui.RRect.fromRectAndRadius(boxRect.translate(0, 1), const ui.Radius.circular(3.5)),
-          ui.Paint()..color = const ui.Color(0x33000000),
+          rrect.shift(const ui.Offset(0, 1.2)),
+          ui.Paint()..color = const ui.Color(0x40000000),
         );
-
-        // Relleno azul detective
         canvas.drawRRect(
           rrect,
-          ui.Paint()..color = _colorCandidateActiveBox,
+          ui.Paint()..color = profile.accentColor,
         );
-
-        // Borde fino de brillo
         canvas.drawRRect(
           rrect,
           ui.Paint()
-            ..color = _colorCandidateActiveBorder
+            ..color = NexusColors.brassBright
             ..style = ui.PaintingStyle.stroke
-            ..strokeWidth = 1.0,
+            ..strokeWidth = 1.1,
+        );
+      } else {
+        // Pastilla sutil de pergamino con acento inferior del color del sospechoso
+        final pillRect = ui.Rect.fromCenter(
+          center: ui.Offset(cx, cy),
+          width: boxSize * 0.88,
+          height: boxSize * 0.88,
+        );
+        canvas.drawRRect(
+          ui.RRect.fromRectAndRadius(pillRect, const ui.Radius.circular(3.0)),
+          ui.Paint()..color = const ui.Color(0xB8F7F2E8),
+        );
+        canvas.drawLine(
+          ui.Offset(pillRect.left + 2.5, pillRect.bottom - 1.2),
+          ui.Offset(pillRect.right - 2.5, pillRect.bottom - 1.2),
+          ui.Paint()
+            ..color = profile.accentColor.withAlpha(210)
+            ..strokeWidth = 1.8
+            ..strokeCap = ui.StrokeCap.round,
         );
       }
 
-      // Dibujar la inicial centrada en su slot
       _renderInitial(
         canvas: canvas,
         text: initial,
         cx: cx,
-        cy: cy,
-        color: isActive ? _colorCandidateActiveText : _colorCandidateText,
-        weight: isActive ? ui.FontWeight.w700 : ui.FontWeight.w600,
-        fontSize: min(slotW, slotH) * 0.52,
+        cy: cy - (isActive ? 0.0 : 0.6),
+        color: isActive ? const ui.Color(0xFFFFFFFF) : _colorCandidateText,
+        weight: ui.FontWeight.w800,
+        fontSize: min(slotW, slotH) * 0.50,
       );
     }
   }
@@ -316,5 +466,13 @@ class CellComponent extends PositionComponent with TapCallbacks {
   }
 
   @override
-  void onTapUp(TapUpEvent event) => onTapped(cellData.row, cellData.col);
+  void onTapUp(TapUpEvent event) {
+    if (cellData.isBlocked) {
+      if (cellData.objectId != null) {
+        onBlockedTapped?.call(cellData.objectId!, objectLabel);
+      }
+      return;
+    }
+    onTapped(cellData.row, cellData.col);
+  }
 }

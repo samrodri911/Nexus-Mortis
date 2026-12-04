@@ -5,8 +5,8 @@ import 'package:nexus_mortis/game/visual/models/floor_catalog_entry.dart';
 ///
 /// Este catálogo es **estrictamente presentacional**:
 /// - NO crea ni modifica zonas, tamaños de celda, bloqueos ni datos de gameplay.
-/// - Conecta identificadores de suelos con texturas y garantiza fallback
-///   inmediato e impecable a los patrones vectoriales de [TileType].
+/// - Conecta identificadores de suelos con texturas del atlas `floors_general`
+///   y garantiza fallback inmediato e impecable a los patrones vectoriales de [TileType].
 class FloorCatalog {
   FloorCatalog._() {
     _registerInitialEntries();
@@ -21,46 +21,64 @@ class FloorCatalog {
       id: 'wood_parquet',
       displayName: 'Parquet de Madera',
       fallbackTileType: TileType.woodPlanks,
+      atlasId: 'floors_general',
+      regionName: 'wood_parquet',
     ));
     register(const FloorCatalogEntry(
       id: 'wood_planks',
       displayName: 'Tablones de Roble',
       fallbackTileType: TileType.woodPlanks,
+      atlasId: 'floors_general',
+      regionName: 'wood_planks',
     ));
     register(const FloorCatalogEntry(
       id: 'tile_kitchen',
       displayName: 'Baldosa de Cocina',
       fallbackTileType: TileType.checkerboard,
+      atlasId: 'floors_general',
+      regionName: 'tile_checkerboard',
     ));
     register(const FloorCatalogEntry(
       id: 'tile_checkerboard',
-      displayName: 'Ajedrezado Blanco y Negro',
+      displayName: 'Ajedrezado Clásico',
       fallbackTileType: TileType.checkerboard,
+      atlasId: 'floors_general',
+      regionName: 'tile_checkerboard',
     ));
     register(const FloorCatalogEntry(
       id: 'stone_ancient',
       displayName: 'Piedra / Losa Maciza',
       fallbackTileType: TileType.stone,
+      atlasId: 'floors_general',
+      regionName: 'stone_ancient',
     ));
     register(const FloorCatalogEntry(
       id: 'marble_hall',
       displayName: 'Mármol / Travertino Clásico',
       fallbackTileType: TileType.classicTiles,
+      atlasId: 'floors_general',
+      regionName: 'marble_hall',
     ));
     register(const FloorCatalogEntry(
       id: 'carpet_lounge',
       displayName: 'Moqueta de Salón',
       fallbackTileType: TileType.carpet,
+      atlasId: 'floors_general',
+      regionName: 'carpet_lounge',
     ));
     register(const FloorCatalogEntry(
       id: 'water_pond',
       displayName: 'Superficie de Agua / Estanque',
       fallbackTileType: TileType.water,
+      atlasId: 'floors_general',
+      regionName: 'water_pond',
     ));
     register(const FloorCatalogEntry(
       id: 'garden_soil',
       displayName: 'Tierra / Pavimento de Jardín',
       fallbackTileType: TileType.gardenSoil,
+      atlasId: 'floors_general',
+      regionName: 'garden_soil',
     ));
   }
 
@@ -89,7 +107,7 @@ class FloorCatalog {
   FloorCatalogEntry getFloorForTileType(TileType type) {
     switch (type) {
       case TileType.woodPlanks:
-        return _entries['wood_planks']!;
+        return _entries['wood_parquet']!;
       case TileType.checkerboard:
         return _entries['tile_checkerboard']!;
       case TileType.stone:

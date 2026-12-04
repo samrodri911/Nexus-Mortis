@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
+import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/features/case_selection/resume_game_page.dart';
 import 'package:nexus_mortis/features/home/home_page.dart';
+import 'package:nexus_mortis/features/settings/settings_page.dart';
+import 'package:nexus_mortis/features/statistics/statistics_page.dart';
+import 'package:nexus_mortis/features/tutorial/tutorial_page.dart';
 import 'package:nexus_mortis/game/hints/services/hint_economy_service.dart';
 import 'package:nexus_mortis/game/progression/models/player_progress.dart';
 import 'package:nexus_mortis/game/progression/progression_service.dart';
@@ -12,6 +19,7 @@ import 'package:nexus_mortis/game/session/models/game_session.dart';
 import 'package:nexus_mortis/game/session/models/game_session_status.dart';
 import 'package:nexus_mortis/game/session/services/game_session_service.dart';
 
+/// Pantalla principal: Despacho del Inspector y Archivo de Expedientes de Investigación.
 class CaseSelectionPage extends StatefulWidget {
   const CaseSelectionPage({
     super.key,
@@ -48,11 +56,12 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
   Future<void> _startCase(BuildContext context, CaseData caseData) async {
     if (widget.sessionService.hasActiveSession) return;
     try {
+      NexusAudioService.instance.playSfx(NexusSfx.paper);
       await widget.sessionService.startNewGame(caseData);
       if (!context.mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => HomePage(
+        buildNexusRoute(
+          HomePage(
             economyService: widget.economyService,
             proceduralCaseService: widget.proceduralCaseService,
             sessionService: widget.sessionService,
@@ -70,9 +79,10 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
   void _resumePaused(BuildContext context) {
     final activeState = widget.sessionService.activeState;
     if (activeState == null) return;
+    NexusAudioService.instance.playSfx(NexusSfx.paper);
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => ResumeGamePage(
+      buildNexusRoute(
+        ResumeGamePage(
           saveState: activeState,
           progressionService: widget.progressionService,
           saveGameService: widget.saveGameService,
@@ -84,128 +94,163 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
     );
   }
 
+  void _openStatistics() {
+    NexusAudioService.instance.playSfx(NexusSfx.paper);
+    Navigator.of(context).push(
+      buildNexusRoute(
+        StatisticsPage(
+          statisticsService: widget.sessionService.statisticsService,
+          achievementService: widget.sessionService.achievementService,
+        ),
+      ),
+    );
+  }
+
+  void _openSettings() {
+    NexusAudioService.instance.playSfx(NexusSfx.select);
+    Navigator.of(context).push(buildNexusRoute(const SettingsPage()));
+  }
+
+  void _openTutorial() {
+    NexusAudioService.instance.playSfx(NexusSfx.paper);
+    Navigator.of(context).push(buildNexusRoute(const TutorialPage()));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF121216),
-      body: SafeArea(
-        child: Column(
-          children: [
-            ValueListenableBuilder<PlayerProgress>(
-              valueListenable: widget.progressionService.progressNotifier,
-              builder: (context, progress, child) => _Header(progress: progress),
-            ),
-            Expanded(
-              child: ValueListenableBuilder<GameSession?>(
-                valueListenable: widget.sessionService.sessionNotifier,
-                builder: (context, session, _) {
-                  return ValueListenableBuilder<PlayerProgress>(
-                    valueListenable: widget.progressionService.progressNotifier,
-                    builder: (context, progress, _) {
-                      return FutureBuilder<List<CaseData>>(
-                        future: _casesFuture,
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState == ConnectionState.waiting) {
-                            return const Center(
-                              child: CircularProgressIndicator(color: Colors.amber),
-                            );
-                          }
-
-                          final cases = snapshot.data ?? [];
-
-                          return _Body(
-                            cases: cases,
-                            progress: progress,
-                            session: session,
-                            progressionService: widget.progressionService,
-                            onStartCase: (c) => _startCase(context, c),
-                            onResumePaused: () => _resumePaused(context),
-                          );
-                        },
-                      );
-                    },
-                  );
-                },
+      backgroundColor: NexusColors.deskMahogany,
+      body: DeskAtmosphereBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              ValueListenableBuilder<PlayerProgress>(
+                valueListenable: widget.progressionService.progressNotifier,
+                builder: (context, progress, _) => _BureauHeader(
+                  progress: progress,
+                  onOpenTutorial: _openTutorial,
+                  onOpenStatistics: _openStatistics,
+                  onOpenSettings: _openSettings,
+                ),
               ),
-            ),
-          ],
+              Expanded(
+                child: ValueListenableBuilder<GameSession?>(
+                  valueListenable: widget.sessionService.sessionNotifier,
+                  builder: (context, session, _) {
+                    return ValueListenableBuilder<PlayerProgress>(
+                      valueListenable: widget.progressionService.progressNotifier,
+                      builder: (context, progress, _) {
+                        return FutureBuilder<List<CaseData>>(
+                          future: _casesFuture,
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState == ConnectionState.waiting) {
+                              return const Center(
+                                child: CircularProgressIndicator(
+                                  color: NexusColors.brassPrimary,
+                                ),
+                              );
+                            }
+
+                            final cases = snapshot.data ?? [];
+
+                            return _ArchiveBody(
+                              cases: cases,
+                              progress: progress,
+                              session: session,
+                              progressionService: widget.progressionService,
+                              onStartCase: (c) => _startCase(context, c),
+                              onResumePaused: () => _resumePaused(context),
+                              onOpenStatistics: _openStatistics,
+                              onOpenTutorial: _openTutorial,
+                              onOpenSettings: _openSettings,
+                            );
+                          },
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.progress});
+class _BureauHeader extends StatelessWidget {
+  const _BureauHeader({
+    required this.progress,
+    required this.onOpenTutorial,
+    required this.onOpenStatistics,
+    required this.onOpenSettings,
+  });
 
   final PlayerProgress progress;
+  final VoidCallback onOpenTutorial;
+  final VoidCallback onOpenStatistics;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       decoration: const BoxDecoration(
-        color: Color(0xFF181822),
-        border: Border(bottom: BorderSide(color: Color(0xFF282838), width: 1)),
+        color: NexusColors.deskWalnut,
+        border: Border(
+          bottom: BorderSide(color: NexusColors.brassDark, width: 1.2),
+        ),
+        boxShadow: NexusTokens.shadowLow,
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Expanded(
-            child: Row(
-              children: [
-                Icon(Icons.menu_book, color: Color(0xFFFFD700), size: 20),
-                SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'NEXUS MORTIS',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.5,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: NexusColors.waxCrimson,
+              border: Border.all(color: NexusColors.brassBright, width: 1.3),
+            ),
+            child: const Icon(
+              Icons.search_rounded,
+              color: NexusColors.brassBright,
+              size: 16,
             ),
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.star, color: Colors.amber, size: 18),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${progress.totalStars}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'NEXUS MORTIS',
+              style: NexusTokens.displayMedium.copyWith(
+                fontSize: 15.5,
+                letterSpacing: 1.8,
               ),
-              const SizedBox(width: 12),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.monetization_on, color: Colors.amber, size: 18),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${progress.coins}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          _ResourceBadge(
+            icon: Icons.workspace_premium_rounded,
+            iconColor: NexusColors.brassBright,
+            value: '${progress.totalStars}',
+          ),
+          const SizedBox(width: 8),
+          _ResourceBadge(
+            icon: Icons.monetization_on_rounded,
+            iconColor: NexusColors.brassPrimary,
+            value: '${progress.coins}',
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'ajustes',
+            onPressed: onOpenSettings,
+            icon: const Icon(
+              Icons.tune_rounded,
+              color: NexusColors.textParchment,
+              size: 20,
+            ),
           ),
         ],
       ),
@@ -213,14 +258,56 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _Body extends StatelessWidget {
-  const _Body({
+class _ResourceBadge extends StatelessWidget {
+  const _ResourceBadge({
+    required this.icon,
+    required this.iconColor,
+    required this.value,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: NexusColors.deskAbyss.withAlpha(185),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: NexusColors.brassDark, width: 1.0),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: iconColor, size: 15),
+          const SizedBox(width: 4),
+          Text(
+            value,
+            style: const TextStyle(
+              color: NexusColors.textIvory,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ArchiveBody extends StatelessWidget {
+  const _ArchiveBody({
     required this.cases,
     required this.progress,
     required this.session,
     required this.progressionService,
     required this.onStartCase,
     required this.onResumePaused,
+    required this.onOpenStatistics,
+    required this.onOpenTutorial,
+    required this.onOpenSettings,
   });
 
   final List<CaseData> cases;
@@ -229,33 +316,76 @@ class _Body extends StatelessWidget {
   final ProgressionService progressionService;
   final void Function(CaseData) onStartCase;
   final VoidCallback onResumePaused;
+  final VoidCallback onOpenStatistics;
+  final VoidCallback onOpenTutorial;
+  final VoidCallback onOpenSettings;
 
   bool get _hasPausedSession =>
-      session?.status == GameSessionStatus.paused || session?.status == GameSessionStatus.playing;
+      session?.status == GameSessionStatus.paused ||
+      session?.status == GameSessionStatus.playing;
+
+  String _detectiveRank(int solvedCount) {
+    if (solvedCount >= 15) return 'INSPECTOR JEFE DE ARCHIVO';
+    if (solvedCount >= 8) return 'DETECTIVE DE PRIMERA';
+    if (solvedCount >= 3) return 'INVESTIGADOR TITULAR';
+    return 'INSPECTOR ADJUNTO';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final solvedCount = progress.completedCases.length;
+
     return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
+        // 1. Mesa Principal Ilustrada del Inspector y Accesos del Despacho
+        _HeroDetectiveDeskBanner(
+          rankTitle: _detectiveRank(solvedCount),
+          solvedCount: solvedCount,
+          totalCases: cases.length,
+          onOpenTutorial: onOpenTutorial,
+          onOpenStatistics: onOpenStatistics,
+          onOpenSettings: onOpenSettings,
+        ),
+        const SizedBox(height: 14),
+
+        // 2. Expediente en curso (si hay partida activa o pausada)
         if (_hasPausedSession) ...[
-          _PausedBanner(onResume: onResumePaused),
+          _PausedDossierBanner(onResume: onResumePaused),
           const SizedBox(height: 16),
         ],
 
-        const Padding(
-          padding: EdgeInsets.only(left: 4, bottom: 12),
-          child: Text(
-            'EXPEDIENTES DE INVESTIGACIÓN',
-            style: TextStyle(
-              color: Colors.white54,
-              fontSize: 12,
-              letterSpacing: 2,
-              fontWeight: FontWeight.bold,
-            ),
+        // 3. Divisor editorial de sección
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 10),
+          child: Row(
+            children: [
+              Container(
+                width: 3,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: NexusColors.brassPrimary,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'EXPEDIENTES DE INVESTIGACIÓN',
+                  style: NexusTokens.sectionOverline,
+                ),
+              ),
+              Text(
+                '$solvedCount/${cases.length}',
+                style: NexusTokens.archivalCode.copyWith(
+                  color: NexusColors.textMuted,
+                ),
+              ),
+            ],
           ),
         ),
 
+        // 4. Tarjetas de expedientes como carpetas físicas de caso
         ...cases.asMap().entries.map((entry) {
           final index = entry.key;
           final caseData = entry.value;
@@ -268,7 +398,8 @@ class _Body extends StatelessWidget {
           final isCompleted = caseProgress != null;
           final stars = caseProgress?.starsEarned ?? 0;
 
-          return _CaseCard(
+          return _DossierCaseCard(
+            index: index,
             caseData: caseData,
             isUnlocked: isUnlocked,
             isCompleted: isCompleted,
@@ -276,52 +407,260 @@ class _Body extends StatelessWidget {
             onTap: isUnlocked ? () => onStartCase(caseData) : null,
           );
         }),
-
-        const SizedBox(height: 24),
       ],
     );
   }
 }
 
-class _PausedBanner extends StatelessWidget {
-  const _PausedBanner({required this.onResume});
+class _HeroDetectiveDeskBanner extends StatelessWidget {
+  const _HeroDetectiveDeskBanner({
+    required this.rankTitle,
+    required this.solvedCount,
+    required this.totalCases,
+    required this.onOpenTutorial,
+    required this.onOpenStatistics,
+    required this.onOpenSettings,
+  });
 
-  final VoidCallback onResume;
+  final String rankTitle;
+  final int solvedCount;
+  final int totalCases;
+  final VoidCallback onOpenTutorial;
+  final VoidCallback onOpenStatistics;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF1E2235),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF3D5AFE), width: 1.5),
+        color: NexusColors.deskWalnut,
+        borderRadius: BorderRadius.circular(NexusTokens.radiusLg),
+        border: Border.all(color: NexusColors.brassBurnished, width: 1.3),
+        boxShadow: NexusTokens.shadowMedium,
       ),
-      child: ListTile(
-        leading: const Icon(Icons.play_circle_fill, color: Color(0xFF3D5AFE), size: 36),
-        title: const Text(
-          'Investigación en curso',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
-        subtitle: const Text(
-          'Tienes una investigación en curso',
-          style: TextStyle(color: Colors.white70, fontSize: 12),
-        ),
-        trailing: ElevatedButton(
-          onPressed: onResume,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF3D5AFE),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 118,
+            width: double.infinity,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  'assets/game/illustrations/hero_detective_desk.jpg',
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, 0.15),
+                  errorBuilder: (_, _, _) => Container(color: NexusColors.deskCedar),
+                ),
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x380E0A08),
+                        Color(0xD815100D),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: NexusColors.deskAbyss.withAlpha(190),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: NexusColors.brassPrimary.withAlpha(170),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          rankTitle,
+                          style: NexusTokens.archivalCode.copyWith(fontSize: 9.5),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        'La Mesa del Inspector',
+                        style: NexusTokens.displayMedium.copyWith(
+                          fontSize: 18,
+                          letterSpacing: 0.7,
+                        ),
+                      ),
+                      Text(
+                        'Deducción arquitectónica y reconstrucción forense',
+                        style: NexusTokens.bodySecondary.copyWith(
+                          color: NexusColors.textParchment,
+                          fontSize: 11.5,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-          child: const Text('CONTINUAR'),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: const BoxDecoration(
+              color: NexusColors.deskWalnut,
+              border: Border(top: BorderSide(color: NexusColors.deskBorder)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _QuickBureauAction(
+                    icon: Icons.menu_book_rounded,
+                    label: 'Manual',
+                    onTap: onOpenTutorial,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _QuickBureauAction(
+                    icon: Icons.military_tech_rounded,
+                    label: 'Logros',
+                    onTap: onOpenStatistics,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _QuickBureauAction(
+                    icon: Icons.settings_suggest_rounded,
+                    label: 'Ajustes',
+                    onTap: onOpenSettings,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickBureauAction extends StatelessWidget {
+  const _QuickBureauAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          decoration: BoxDecoration(
+            color: NexusColors.deskCedar.withAlpha(175),
+            borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+            border: Border.all(color: NexusColors.deskBorder),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: NexusColors.brassPrimary),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  style: NexusTokens.bodySecondary.copyWith(
+                    color: NexusColors.textIvory,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _CaseCard extends StatelessWidget {
-  const _CaseCard({
+class _PausedDossierBanner extends StatelessWidget {
+  const _PausedDossierBanner({required this.onResume});
+
+  final VoidCallback onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    return BrassCornerFrame(
+      accentColor: NexusColors.brassPrimary,
+      backgroundColor: NexusColors.deskCedar,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      shadows: NexusTokens.shadowMedium,
+      child: Row(
+        children: [
+          const WaxSealBadge(
+            size: 40,
+            color: NexusColors.waxCrimson,
+            rimColor: NexusColors.brassBright,
+            icon: Icons.pending_actions_rounded,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Investigación en curso',
+                  style: NexusTokens.dossierTitle.copyWith(
+                    color: NexusColors.brassBright,
+                    fontSize: 14.5,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Tienes una investigación en curso',
+                  style: NexusTokens.bodySecondary,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            onPressed: onResume,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: NexusColors.brassPrimary,
+              foregroundColor: NexusColors.inkCharcoal,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            child: const Text('CONTINUAR'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DossierCaseCard extends StatelessWidget {
+  const _DossierCaseCard({
+    required this.index,
     required this.caseData,
     required this.isUnlocked,
     required this.isCompleted,
@@ -329,6 +668,7 @@ class _CaseCard extends StatelessWidget {
     this.onTap,
   });
 
+  final int index;
   final CaseData caseData;
   final bool isUnlocked;
   final bool isCompleted;
@@ -338,11 +678,11 @@ class _CaseCard extends StatelessWidget {
   Color _difficultyColor(PuzzleDifficulty diff) {
     switch (diff) {
       case PuzzleDifficulty.easy:
-        return const Color(0xFF4CAF50);
+        return NexusColors.difficultyEasy;
       case PuzzleDifficulty.medium:
-        return const Color(0xFFFF9800);
+        return NexusColors.difficultyMedium;
       case PuzzleDifficulty.hard:
-        return const Color(0xFFF44336);
+        return NexusColors.difficultyHard;
     }
   }
 
@@ -360,119 +700,223 @@ class _CaseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final diffColor = _difficultyColor(caseData.difficulty);
+    final artAsset = resolveThemeIllustrationAsset(
+      caseData.zoneTheme,
+      titleHint: caseData.title,
+    );
+    final fileCode = 'EXP-${(index + 1).toString().padLeft(2, '0')}';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: isUnlocked ? const Color(0xFF1B1B26) : const Color(0xFF14141A),
-        borderRadius: BorderRadius.circular(12),
+        color: isUnlocked ? NexusColors.deskWalnut : NexusColors.deskAbyss,
+        borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
         border: Border.all(
           color: isCompleted
-              ? const Color(0xFFB8860B)
+              ? NexusColors.brassPrimary
               : isUnlocked
-                  ? const Color(0xFF33334A)
-                  : const Color(0xFF22222E),
-          width: isCompleted ? 1.5 : 1.0,
+                  ? NexusColors.deskBorder
+                  : const Color(0xFF241C17),
+          width: isCompleted ? 1.4 : 1.0,
         ),
+        boxShadow: isUnlocked ? NexusTokens.shadowLow : null,
       ),
+      clipBehavior: Clip.antiAlias,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: IntrinsicHeight(
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: isCompleted
-                        ? const Color(0xFF2A2312)
-                        : isUnlocked
-                            ? const Color(0xFF232336)
-                            : const Color(0xFF1A1A22),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isCompleted
-                          ? const Color(0xFFFFD700)
-                          : isUnlocked
-                              ? const Color(0xFF4D4D6E)
-                              : const Color(0xFF2A2A38),
-                    ),
-                  ),
-                  child: Center(
-                    child: isCompleted
-                        ? const Icon(Icons.check_circle, color: Color(0xFFFFD700), size: 24)
-                        : isUnlocked
-                            ? const Icon(Icons.play_arrow, color: Colors.white, size: 24)
-                            : const Icon(Icons.lock, color: Colors.white30, size: 20),
+                // Miniatura atmosférica del escenario del crimen
+                SizedBox(
+                  width: 86,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColorFiltered(
+                        colorFilter: isUnlocked
+                            ? const ColorFilter.mode(
+                                Colors.transparent,
+                                BlendMode.dst,
+                              )
+                            : const ColorFilter.mode(
+                                Color(0xB80E0B09),
+                                BlendMode.srcATop,
+                              ),
+                        child: Image.asset(
+                          artAsset,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: NexusColors.deskCedar,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              Color(0x20000000),
+                              Color(0xAA201814),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Center(
+                        child: isCompleted
+                            ? const WaxSealBadge(
+                                size: 36,
+                                color: NexusColors.waxCrimson,
+                                rimColor: NexusColors.brassBright,
+                                icon: Icons.verified_rounded,
+                              )
+                            : isUnlocked
+                                ? Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: NexusColors.deskAbyss.withAlpha(190),
+                                      border: Border.all(
+                                        color: NexusColors.brassBright,
+                                        width: 1.3,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.play_arrow_rounded,
+                                      color: NexusColors.brassBright,
+                                      size: 20,
+                                    ),
+                                  )
+                                : Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: NexusColors.deskAbyss.withAlpha(210),
+                                      border: Border.all(
+                                        color: NexusColors.textDisabled,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.lock_outline_rounded,
+                                      color: NexusColors.textDisabled,
+                                      size: 16,
+                                    ),
+                                  ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 14),
+
+                // Cuerpo del expediente
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              caseData.title,
-                              style: TextStyle(
-                                color: isUnlocked ? Colors.white : Colors.white38,
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 11, 14, 11),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              '$fileCode • ${caseData.boardRows}×${caseData.boardColumns}',
+                              style: NexusTokens.archivalCode.copyWith(
+                                color: isUnlocked
+                                    ? NexusColors.brassBurnished
+                                    : NexusColors.textDisabled,
+                                fontSize: 9.5,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isUnlocked
+                                    ? diffColor.withAlpha(38)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: isUnlocked
+                                      ? diffColor.withAlpha(190)
+                                      : NexusColors.textDisabled,
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                _difficultyLabel(caseData.difficulty),
+                                style: TextStyle(
+                                  color: isUnlocked
+                                      ? diffColor
+                                      : NexusColors.textDisabled,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.7,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          caseData.title,
+                          style: NexusTokens.dossierTitle.copyWith(
+                            color: isUnlocked
+                                ? NexusColors.textIvory
+                                : NexusColors.textDisabled,
+                            fontSize: 14.5,
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: isUnlocked ? diffColor.withAlpha(51) : Colors.transparent,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: isUnlocked ? diffColor : Colors.white24,
-                                width: 0.8,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          caseData.description.isNotEmpty
+                              ? caseData.description
+                              : (caseData.zoneTheme?.displayName ??
+                                  'Reconstruye las posiciones en la escena del crimen.'),
+                          style: NexusTokens.bodySecondary.copyWith(
+                            color: isUnlocked
+                                ? NexusColors.textMuted
+                                : NexusColors.textDisabled,
+                            fontSize: 11.5,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (isCompleted) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              ...List.generate(3, (starIdx) {
+                                final earned = starIdx < starsEarned;
+                                return Icon(
+                                  earned ? Icons.star : Icons.star_border,
+                                  color: earned
+                                      ? NexusColors.brassBright
+                                      : NexusColors.textDisabled,
+                                  size: 16,
+                                );
+                              }),
+                              const SizedBox(width: 6),
+                              Text(
+                                'CASO RESUELTO',
+                                style: NexusTokens.archivalCode.copyWith(
+                                  color: NexusColors.emeraldBright,
+                                  fontSize: 9,
+                                ),
                               ),
-                            ),
-                            child: Text(
-                              _difficultyLabel(caseData.difficulty),
-                              style: TextStyle(
-                                color: isUnlocked ? diffColor : Colors.white24,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                            ],
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        caseData.description,
-                        style: TextStyle(
-                          color: isUnlocked ? Colors.white60 : Colors.white24,
-                          fontSize: 12,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (isCompleted) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          children: List.generate(3, (index) {
-                            return Icon(
-                              index < starsEarned ? Icons.star : Icons.star_border,
-                              color: Colors.amber,
-                              size: 16,
-                            );
-                          }),
-                        ),
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ],

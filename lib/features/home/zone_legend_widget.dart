@@ -1,19 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/game/board/models/zone_visual_theme.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_data.dart';
 
-/// Barra interactiva y elegante de leyenda y navegación para las zonas del caso.
+/// Barra interactiva de leyenda arquitectónica y localizador de habitaciones.
 ///
-/// Permite al jugador identificar cada habitación del tablero combinando icono temático,
-/// nombre completo y acento de color.
-///
-/// **Características clave de UX y accesibilidad**:
-/// - Scroll horizontal fluido que garantiza visualización completa de nombres largos
-///   (ej. «Rosaleda Victoriana», «Taller de Restauración») sin elipsis ni recortes.
-/// - Área táctil ergonómica (mínimo 40px de altura) con feedback táctil.
-/// - Estados visuales diferenciados: pestaña seleccionada vs no seleccionada.
-/// - Auto-scroll inteligente que desplaza la pestaña activa a una posición visible
-///   cuando cambia la selección.
+/// Al pulsar una pestaña de habitación, ilumina la estancia correspondiente
+/// directamente sobre el plano de Flame.
 class ZoneLegendWidget extends StatefulWidget {
   const ZoneLegendWidget({
     super.key,
@@ -75,13 +69,14 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
           tabContext,
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeInOutCubic,
-          alignment: 0.5, // Centrar la pestaña en el viewport horizontal
+          alignment: 0.5,
         );
       }
     });
   }
 
   void _onTabTapped(String zoneId) {
+    NexusAudioService.instance.playSfx(NexusSfx.select);
     setState(() {
       _activeZoneId = (_activeZoneId == zoneId) ? null : zoneId;
     });
@@ -106,12 +101,11 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
     return Container(
       width: double.infinity,
       constraints: const BoxConstraints(minHeight: 46),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF11131A),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: const BoxDecoration(
+        color: NexusColors.deskMahogany,
         border: Border(
-          top: BorderSide(color: Colors.white.withAlpha(12)),
-          bottom: BorderSide(color: Colors.white.withAlpha(12)),
+          bottom: BorderSide(color: NexusColors.deskBorder, width: 1.0),
         ),
       ),
       child: SingleChildScrollView(
@@ -129,7 +123,7 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
 
             return Padding(
               key: key,
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 2),
               child: Material(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
@@ -145,16 +139,18 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: isSelected ? accent.withAlpha(55) : accent.withAlpha(20),
+                      color: isSelected
+                          ? Color.lerp(NexusColors.deskCedar, accent, 0.32)
+                          : NexusColors.deskWalnut,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: isSelected ? accent : accent.withAlpha(75),
-                        width: isSelected ? 1.5 : 1.0,
+                        color: isSelected ? NexusColors.brassBright : accent.withAlpha(115),
+                        width: isSelected ? 1.4 : 1.0,
                       ),
                       boxShadow: isSelected
                           ? [
                               BoxShadow(
-                                color: accent.withAlpha(45),
+                                color: accent.withAlpha(60),
                                 blurRadius: 6,
                                 offset: const Offset(0, 1),
                               ),
@@ -167,16 +163,17 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
                         Icon(
                           theme.icon,
                           size: 14,
-                          color: isSelected ? Colors.white : accent,
+                          color: isSelected ? NexusColors.brassBright : accent,
                         ),
                         const SizedBox(width: 6),
-                        // El nombre se visualiza completo sin elipsis ni recortes silenciosos
                         Text(
                           zone.name ?? zone.id.toUpperCase(),
                           softWrap: false,
                           overflow: TextOverflow.visible,
                           style: TextStyle(
-                            color: isSelected ? Colors.white : Colors.white.withAlpha(215),
+                            color: isSelected
+                                ? NexusColors.textIvory
+                                : NexusColors.textParchment,
                             fontSize: 12,
                             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                             letterSpacing: 0.25,

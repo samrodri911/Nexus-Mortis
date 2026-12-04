@@ -1,42 +1,53 @@
 import 'package:flame/components.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/game/board/components/cell_component.dart';
+import 'package:nexus_mortis/game/board/components/desk_backdrop_component.dart';
 import 'package:nexus_mortis/game/board/components/floor_plan_component.dart';
 import 'package:nexus_mortis/game/board/components/furniture_layer_component.dart';
 import 'package:nexus_mortis/game/board/components/walls_overlay_component.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
+import 'package:nexus_mortis/game/board/models/tool_mode.dart';
 import 'package:nexus_mortis/game/board/services/board_layout_metrics.dart';
 import 'package:nexus_mortis/game/board/services/zone_geometry_builder.dart';
 import 'package:nexus_mortis/game/puzzles/models/cell_position.dart';
 import 'package:nexus_mortis/game/visual/services/visual_map_builder.dart';
 
-/// Componente raíz del tablero espacial.
+/// Componente raíz del tablero arquitectónico espacial.
 ///
-/// Responsabilidades:
-/// - Garantizar que cada celda sea un cuadrado perfecto (	ileWidth == tileHeight == tileSize).
-/// - Centrar perfectamente el tablero en el área visible disponible.
-/// - Adaptar dinámicamente el tamaño de celdas cuando el viewport se expande o contrae.
-/// - Orquestar la jerarquía estricta de capas visuales:
-///   1. [FloorPlanComponent] (Priority 0): Suelo, alfombras, ambientación y nombres de zonas.
-///   2. [FurnitureLayerComponent] (Priority 10): Mobiliario 2.5D con sombras proyectadas.
-///   3. [WallsOverlayComponent] (Priority 20): Muros continuos dominantes (5-6px).
-///   4. [CellComponent]s (Priority 30): Marcas de interacción del jugador (✓, X, candidatos, confirmaciones).
+/// Orquesta la jerarquía estricta de capas visuales:
+///   0. [DeskBackdropComponent] (Priority -10): Mesa de caoba, papel vellum y brújula N/S/E/O.
+///   1. [FloorPlanComponent] (Priority 0): Suelo, alfombras, iluminación de zona y nombres.
+///   2. [FurnitureLayerComponent] (Priority 10): Mobiliario 2.5D con sombras de contacto.
+///   3. [WallsOverlayComponent] (Priority 20): Muros arquitectónicos continuos de doble línea.
+///   4. [CellComponent]s (Priority 30): Medallones con retratos, candidatos y marcas X.
 class BoardComponent extends Component {
   BoardComponent({
     required this.controller,
     required this.boardSize,
+    this.victimId,
+    this.onObjectInspected,
   });
 
   final BoardController controller;
   Vector2 boardSize;
+  final String? victimId;
+  final void Function(String objectId, String? label)? onObjectInspected;
 
   static const _geometryBuilder = ZoneGeometryBuilder();
 
-  late FloorPlanComponent _floorPlanComponent;
-  late FurnitureLayerComponent _furnitureLayerComponent;
-  late WallsOverlayComponent _wallsOverlayComponent;
+  static double _adaptivePadding(Vector2 viewport) {
+    final shortest = viewport.x < viewport.y ? viewport.x : viewport.y;
+    return (shortest * 0.042).clamp(6.0, 15.0);
+  }
+
+  DeskBackdropComponent? _deskBackdropComponent;
+  FloorPlanComponent? _floorPlanComponent;
+  FurnitureLayerComponent? _furnitureLayerComponent;
+  WallsOverlayComponent? _wallsOverlayComponent;
   final List<List<CellComponent>> _cellComponents = [];
   late BoardLayoutMetrics _metrics;
   late ZoneGeometryResult _geometry;
+  String? _pendingHighlightedZoneId;
 
   @override
   Future<void> onLoad() async {
@@ -48,12 +59,11 @@ class BoardComponent extends Component {
       availableHeight: boardSize.y,
       rows: rows,
       cols: cols,
+      padding: _adaptivePadding(boardSize),
     );
 
     _geometry = _calculateGeometry(_metrics, rows, cols);
 
-    // Generar plan visual procedural UNA SOLA VEZ por caso.
-    // El seed se genera de datos estables del caso (no Dart hashCode).
     final blocked = <CellPosition>{};
     final logicalObjectIds = <String>{};
     for (int r = 0; r < rows; r++) {
@@ -68,7 +78,6 @@ class BoardComponent extends Component {
       }
     }
 
-    // Identificar celdas reservadas para los rótulos de nombres de zona
     final zoneNameCells = <String, CellPosition>{};
     for (final entry in _geometry.zoneVisualCenters.entries) {
       final col = (entry.value.dx / _geometry.cellWidth).floor().clamp(0, cols - 1);
@@ -86,38 +95,49 @@ class BoardComponent extends Component {
       zoneNameCells: zoneNameCells,
     );
 
-    // 1. Capa 0: Plano arquitectónico continuo (suelos, alfombras, ambientación, nombres)
-    _floorPlanComponent = FloorPlanComponent(
+    // 0. Capa -10: Mesa de detective y hoja de plano vellum con orientación cardinal
+    final backdrop = DeskBackdropComponent(
+      metrics: _metrics,
+      viewportSize: boardSize.clone(),
+    );
+    _deskBackdropComponent = backdrop;
+    await add(backdrop);
+
+    // 1. Capa 0: Plano arquitectónico continuo
+    final floorPlan = FloorPlanComponent(
       controller: controller,
       geometry: _geometry,
       visualPlan: visualPlan,
+      highlightedZoneId: _pendingHighlightedZoneId,
       size: Vector2(_metrics.boardWidth, _metrics.boardHeight),
     )..position = Vector2(_metrics.offsetX, _metrics.offsetY);
-    await add(_floorPlanComponent);
+    _floorPlanComponent = floorPlan;
+    await add(floorPlan);
 
     // 2. Capa 10: Mobiliario arquitectónico 2.5D y sombras
-    _furnitureLayerComponent = FurnitureLayerComponent(
+    final furnitureLayer = FurnitureLayerComponent(
       controller: controller,
       metrics: _metrics,
       geometry: _geometry,
       visualPlan: visualPlan,
       size: Vector2(_metrics.boardWidth, _metrics.boardHeight),
     )..position = Vector2(_metrics.offsetX, _metrics.offsetY);
-    await add(_furnitureLayerComponent);
+    _furnitureLayerComponent = furnitureLayer;
+    await add(furnitureLayer);
 
-    // 3. Capa 20: Muros continuos dominantes (línea arquitectónica limpia)
-    _wallsOverlayComponent = WallsOverlayComponent(
+    // 3. Capa 20: Muros arquitectónicos continuos
+    final wallsOverlay = WallsOverlayComponent(
       geometry: _geometry,
       size: Vector2(_metrics.boardWidth, _metrics.boardHeight),
     )..position = Vector2(_metrics.offsetX, _metrics.offsetY);
-    await add(_wallsOverlayComponent);
+    _wallsOverlayComponent = wallsOverlay;
+    await add(wallsOverlay);
 
-    // 4. Capa 30: Celdas interactivas (marcas de gameplay, candidatos, confirmaciones)
+    // 4. Capa 30: Celdas interactivas
     for (var r = 0; r < rows; r++) {
       final rowList = <CellComponent>[];
       for (var c = 0; c < cols; c++) {
         final cellData = controller.cells[r][c];
-
         final objectLabel = cellData.objectId != null
             ? controller.getObjectLabel(cellData.objectId!)
             : null;
@@ -127,7 +147,12 @@ class BoardComponent extends Component {
           onTapped: _onCellTapped,
           getActiveSuspectId: () => controller.selectedSuspect?.id,
           allSuspects: controller.suspects,
+          victimId: victimId,
           objectLabel: objectLabel,
+          onBlockedTapped: (objId, label) {
+            NexusAudioService.instance.playSfx(NexusSfx.select);
+            onObjectInspected?.call(objId, label);
+          },
           position: _metrics.getCellPosition(r, c),
           size: Vector2(_metrics.tileSize, _metrics.tileSize),
         );
@@ -136,6 +161,12 @@ class BoardComponent extends Component {
       }
       _cellComponents.add(rowList);
     }
+  }
+
+  /// Resalta en el plano la habitación seleccionada desde la leyenda.
+  void setHighlightedZone(String? zoneId) {
+    _pendingHighlightedZoneId = zoneId;
+    _floorPlanComponent?.setHighlightedZone(zoneId);
   }
 
   /// Recalcula métricas y reposiciona/reescala componentes cuando cambia el viewport disponible.
@@ -151,6 +182,7 @@ class BoardComponent extends Component {
       availableHeight: boardSize.y,
       rows: rows,
       cols: cols,
+      padding: _adaptivePadding(boardSize),
     );
 
     _geometry = _calculateGeometry(_metrics, rows, cols);
@@ -158,19 +190,17 @@ class BoardComponent extends Component {
     final boardDim = Vector2(_metrics.boardWidth, _metrics.boardHeight);
     final boardOffset = Vector2(_metrics.offsetX, _metrics.offsetY);
 
-    // Actualizar FloorPlanComponent (Priority 0)
-    _floorPlanComponent.position = boardOffset;
-    _floorPlanComponent.updateGeometry(_geometry, boardDim);
+    _deskBackdropComponent?.updateLayout(_metrics, boardSize.clone());
 
-    // Actualizar FurnitureLayerComponent (Priority 10)
-    _furnitureLayerComponent.position = boardOffset;
-    _furnitureLayerComponent.updateMetrics(_metrics, boardDim, _geometry);
+    _floorPlanComponent?.position = boardOffset;
+    _floorPlanComponent?.updateGeometry(_geometry, boardDim);
 
-    // Actualizar WallsOverlayComponent (Priority 20)
-    _wallsOverlayComponent.position = boardOffset;
-    _wallsOverlayComponent.updateGeometry(_geometry, boardDim);
+    _furnitureLayerComponent?.position = boardOffset;
+    _furnitureLayerComponent?.updateMetrics(_metrics, boardDim, _geometry);
 
-    // Actualizar cada CellComponent (Priority 30)
+    _wallsOverlayComponent?.position = boardOffset;
+    _wallsOverlayComponent?.updateGeometry(_geometry, boardDim);
+
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         if (r < _cellComponents.length && c < _cellComponents[r].length) {
@@ -204,15 +234,20 @@ class BoardComponent extends Component {
   }
 
   void _onCellTapped(int row, int col) {
-    controller.toggleMark(row, col);
+    final changed = controller.toggleMark(row, col);
+    if (changed) {
+      final sfx = controller.activeTool == ToolMode.eliminated
+          ? NexusSfx.eliminate
+          : NexusSfx.candidate;
+      NexusAudioService.instance.playSfx(sfx);
+    } else if (controller.activeTool == ToolMode.candidate &&
+        controller.selectedSuspect == null) {
+      NexusAudioService.instance.playSfx(NexusSfx.error);
+    }
   }
 
-  /// Genera un seed determinista a partir de datos estables del caso.
-  ///
-  /// NO usa `hashCode` de Dart (no garantizado multiplataforma).
-  /// Completamente independiente del RNG del puzzle.
   static int _buildCaseSeed(int rows, int cols, int zoneCount) {
-    int seed = 0x5F3759DF; // Constante arbitraria determinista
+    int seed = 0x5F3759DF;
     seed = ((seed * 31) + rows) & 0x7FFFFFFF;
     seed = ((seed * 37) + cols) & 0x7FFFFFFF;
     seed = ((seed * 41) + zoneCount) & 0x7FFFFFFF;

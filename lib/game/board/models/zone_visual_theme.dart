@@ -579,54 +579,55 @@ class ZoneVisualTheme {
     }
 
     final formattedText = lines.join('\n');
-    final outlineStrokeWidth = (cellWidth * 0.022).clamp(1.2, 1.6);
+    final outlineStrokeWidth = (cellWidth * 0.022).clamp(1.1, 1.6);
 
-    // 3. Pasada 1: Contorno fino arquitectónico (~1.5px) con remates redondos
-    final strokePb = ui.ParagraphBuilder(
-      ui.ParagraphStyle(
-        textAlign: ui.TextAlign.center,
-        fontSize: fontSize,
-        height: 1.15,
-      ),
-    )
-      ..pushStyle(ui.TextStyle(
-        foreground: ui.Paint()
-          ..style = ui.PaintingStyle.stroke
-          ..strokeWidth = outlineStrokeWidth
-          ..strokeCap = ui.StrokeCap.round
-          ..strokeJoin = ui.StrokeJoin.round
-          ..color = const ui.Color(0xA6141210), // Carbón suave translúcido para contorno fino
-        fontWeight: ui.FontWeight.w700,
-        letterSpacing: 1.2,
-        fontFamily: 'Roboto',
-      ))
-      ..addText(formattedText);
+    ui.Paragraph buildParagraph(double size, {required bool isStroke}) {
+      final pb = ui.ParagraphBuilder(
+        ui.ParagraphStyle(
+          textAlign: ui.TextAlign.center,
+          fontSize: size,
+          height: 1.15,
+        ),
+      );
+      if (isStroke) {
+        pb.pushStyle(ui.TextStyle(
+          foreground: ui.Paint()
+            ..style = ui.PaintingStyle.stroke
+            ..strokeWidth = outlineStrokeWidth
+            ..strokeCap = ui.StrokeCap.round
+            ..strokeJoin = ui.StrokeJoin.round
+            ..color = const ui.Color(0xA6141210),
+          fontWeight: ui.FontWeight.w700,
+          letterSpacing: 1.0,
+          fontFamily: 'Roboto',
+        ));
+      } else {
+        pb.pushStyle(ui.TextStyle(
+          color: const ui.Color(0xBFF7F4EB),
+          fontWeight: ui.FontWeight.w700,
+          letterSpacing: 1.0,
+          fontFamily: 'Roboto',
+        ));
+      }
+      pb.addText(formattedText);
+      // Layout ancho para respetar únicamente los saltos \n entre palabras completas (cero corte de sílabas)
+      return pb.build()..layout(ui.ParagraphConstraints(width: max(maxAvailW * 4.0, 400.0)));
+    }
 
-    final strokeParagraph = strokePb.build()..layout(ui.ParagraphConstraints(width: maxAvailW));
+    var fillParagraph = buildParagraph(fontSize, isStroke: false);
+    if (fillParagraph.maxIntrinsicWidth > maxAvailW || fillParagraph.height > maxAvailH) {
+      final scaleW = maxAvailW / max(1.0, fillParagraph.maxIntrinsicWidth);
+      final scaleH = maxAvailH / max(1.0, fillParagraph.height);
+      fontSize = (fontSize * min(scaleW, scaleH) * 0.96).clamp(5.5, 13.0);
+      fillParagraph = buildParagraph(fontSize, isStroke: false);
+    }
+    final strokeParagraph = buildParagraph(fontSize, isStroke: true);
 
-    // 4. Pasada 2: Relleno marfil translúcido (#F7F4EB al 75% de opacidad)
-    final fillPb = ui.ParagraphBuilder(
-      ui.ParagraphStyle(
-        textAlign: ui.TextAlign.center,
-        fontSize: fontSize,
-        height: 1.15,
-      ),
-    )
-      ..pushStyle(ui.TextStyle(
-        color: const ui.Color(0xBFF7F4EB), // Marfil translúcido elegante
-        fontWeight: ui.FontWeight.w700,
-        letterSpacing: 1.2,
-        fontFamily: 'Roboto',
-      ))
-      ..addText(formattedText);
-
-    final fillParagraph = fillPb.build()..layout(ui.ParagraphConstraints(width: maxAvailW));
-
-    // 5. Centrado sobre visualCenter
-    final textW = fillParagraph.maxIntrinsicWidth;
+    // 5. Centrado exacto sobre visualCenter (dado que textAlign es center sobre el ancho del párrafo)
+    final layoutW = fillParagraph.width;
     final textH = fillParagraph.height;
     final drawOffset = ui.Offset(
-      visualCenter.dx - (textW / 2),
+      visualCenter.dx - (layoutW / 2),
       visualCenter.dy - (textH / 2),
     );
 

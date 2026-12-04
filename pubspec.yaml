@@ -73,6 +73,8 @@ flutter:
     - assets/game/atlases/decorations/
     - assets/game/atlases/architecture/
     - assets/game/atlases/floors/
+    - assets/game/illustrations/
+    - assets/game/portraits/
     - assets/game/audio/
 
   # An image asset can refer to one or more resolution-specific "variants", see

@@ -47,15 +47,22 @@ class SpriteLayoutHelper {
     required Rect destRect,
     required Rect cellRect,
   }) {
-    final maxAllowedW = cellRect.width * 0.76;
-    final shadowW = (destRect.width * 0.75).clamp(8.0, maxAllowedW);
-    final maxAllowedH = cellRect.height * 0.22;
-    final shadowH = (shadowW * 0.26).clamp(3.0, maxAllowedH);
+    if (cellRect.width <= 0 || cellRect.height <= 0) return Rect.zero;
+
+    final maxAllowedW = max(1.0, cellRect.width * 0.76);
+    final minAllowedW = min(8.0, maxAllowedW);
+    final shadowW = (destRect.width * 0.75).clamp(minAllowedW, maxAllowedW);
+
+    final maxAllowedH = max(1.0, cellRect.height * 0.22);
+    final minAllowedH = min(3.0, maxAllowedH);
+    final shadowH = (shadowW * 0.26).clamp(minAllowedH, maxAllowedH);
 
     final maxCenterY = cellRect.bottom - (shadowH * 0.55);
     final minCenterY = cellRect.top + (shadowH * 0.55);
     final idealCenterY = destRect.bottom - (shadowH * 0.35);
-    final centerY = idealCenterY.clamp(minCenterY, maxCenterY);
+    final centerY = minCenterY <= maxCenterY
+        ? idealCenterY.clamp(minCenterY, maxCenterY)
+        : cellRect.center.dy;
 
     return Rect.fromCenter(
       center: Offset(destRect.center.dx, centerY),

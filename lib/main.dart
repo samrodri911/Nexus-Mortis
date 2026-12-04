@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_settings_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_theme.dart';
 import 'package:nexus_mortis/data/local/isar_achievement_repository.dart';
 import 'package:nexus_mortis/data/local/isar_active_game_repository.dart';
 import 'package:nexus_mortis/data/local/isar_campaign_case_repository.dart';
@@ -22,6 +24,8 @@ import 'package:nexus_mortis/game/statistics/services/statistics_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await NexusSettingsService.instance.initialize();
 
   // 1. Inicializar la persistencia (Isar)
   final isar = await IsarDatabase.open();
@@ -55,7 +59,9 @@ void main() async {
   final saveGameService = SaveGameService(activeGameRepository);
   final activeGameState = await saveGameService.loadGame();
 
-  final hintService = HintService(clueEvaluator: const ClueEvaluator(SpatialClueEvaluator()));
+  final hintService = HintService(
+    clueEvaluator: const ClueEvaluator(SpatialClueEvaluator()),
+  );
   final economyService = HintEconomyService(
     progressionService: progressionService,
     hintService: hintService,
@@ -64,9 +70,6 @@ void main() async {
   final caseCampaignService = CaseCampaignService(
     campaignCaseRepository: campaignCaseRepository,
   );
-
-  // Asegurar que la campaña tenga su lote inicial de casos disponible
-  await caseCampaignService.ensureBatchAvailable(progressionService.progress);
 
   final proceduralCaseService = ProceduralCaseService(
     progressionService: progressionService,
@@ -80,7 +83,6 @@ void main() async {
     achievementService: achievementService,
   );
 
-  // Conectar el registro de pistas usadas exclusivamente desde HintEconomyService
   economyService.onHintPurchased = gameSessionService.recordHintUsed;
 
   runApp(NexusMortisApp(
@@ -93,7 +95,7 @@ void main() async {
   ));
 }
 
-/// The root widget of the Nexus Mortis application.
+/// Raíz visual y de navegación de Nexus Mortis.
 class NexusMortisApp extends StatelessWidget {
   const NexusMortisApp({
     super.key,
@@ -117,9 +119,7 @@ class NexusMortisApp extends StatelessWidget {
     return MaterialApp(
       title: 'Nexus Mortis',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF121214),
-      ),
+      theme: NexusTheme.build(),
       home: activeGameState != null
           ? ResumeGamePage(
               saveState: activeGameState!,

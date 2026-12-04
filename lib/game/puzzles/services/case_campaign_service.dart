@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'dart:isolate';
 import 'dart:math';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:nexus_mortis/data/local/mappers/case_data_mapper.dart';
 import 'package:nexus_mortis/data/local/models/campaign_case_entity.dart';
@@ -50,12 +54,17 @@ class CaseCampaignService {
     DifficultyAnalyzer? analyzer,
     HumanDeductionReplay? replay,
     this.identityFactory = const CaseIdentityFactory(),
-  })  : _puzzleGenerator = puzzleGenerator ?? PuzzleGenerator(),
+  })  : _useDefaultPipeline = puzzleGenerator == null &&
+            validator == null &&
+            analyzer == null &&
+            replay == null,
+        _puzzleGenerator = puzzleGenerator ?? PuzzleGenerator(),
         _validator = validator ?? CaseIntegrityValidator(),
         _analyzer = analyzer ?? DifficultyAnalyzer(PuzzleSolver()),
         _replay = replay ?? const HumanDeductionReplay();
 
   final CampaignCaseRepository campaignCaseRepository;
+  final bool _useDefaultPipeline;
   final PuzzleGenerator _puzzleGenerator;
   final CaseIntegrityValidator _validator;
   final DifficultyAnalyzer _analyzer;
@@ -63,6 +72,7 @@ class CaseCampaignService {
   final CaseIdentityFactory identityFactory;
 
   List<CaseData>? _cachedCases;
+  Future<void>? _activeBatchGeneration;
 
   /// Retorna la lista ordenada completa de todos los casos generados y persistidos en la campaña.
   Future<List<CaseData>> getAvailableCases() async {
@@ -147,7 +157,18 @@ class CaseCampaignService {
   }
 
   /// Genera y persiste un lote de 10 casos procedurales de forma independiente y transaccional.
-  Future<void> _generateNextBatch({required int currentTotal}) async {
+  Future<void> _generateNextBatch({required int currentTotal}) {
+    final inFlight = _activeBatchGeneration;
+    if (inFlight != null) return inFlight;
+
+    final future = _runBatchGeneration(currentTotal: currentTotal).whenComplete(() {
+      _activeBatchGeneration = null;
+    });
+    _activeBatchGeneration = future;
+    return future;
+  }
+
+  Future<void> _runBatchGeneration({required int currentTotal}) async {
     final random = Random();
     int? lastScore;
     const signatureService = PuzzleStructureSignature();
@@ -175,127 +196,36 @@ class CaseCampaignService {
       final caseNumber = levelIndex + 1;
       final caseId = 'case_${caseNumber.toString().padLeft(3, '0')}';
       final baseSeed = random.nextInt(9000000) + 1000000;
+      final signaturesSnapshot = List<String>.unmodifiable(recentSignatures);
 
-      final policy = LevelPolicy.forLevel(levelIndex);
-      final diagnostics = <GenerationRejectionDiagnostic>[];
+      final generated = (_useDefaultPipeline &&
+              (kIsWeb == false) &&
+              !Platform.environment.containsKey('FLUTTER_TEST'))
+          ? await Isolate.run(
+              () => _generateSingleLevel(
+                levelIndex: levelIndex,
+                baseSeed: baseSeed,
+                lastCaseId: lastCaseId,
+                lastScore: lastScore,
+                recentSignatures: signaturesSnapshot,
+              ),
+            )
+          : _generateSingleLevel(
+              levelIndex: levelIndex,
+              baseSeed: baseSeed,
+              lastCaseId: lastCaseId,
+              lastScore: lastScore,
+              recentSignatures: signaturesSnapshot,
+              puzzleGenerator: _puzzleGenerator,
+              validator: _validator,
+              analyzer: _analyzer,
+              replay: _replay,
+            );
 
-      CaseData? validCase;
-      int winningSeed = baseSeed;
-      int winningScore = 0;
-      String? winningSignature;
-
-      for (int attempt = 0; attempt < 150; attempt++) {
-        final currentSeed = baseSeed + attempt * 17;
-        // Relajar el filtro de similitud tras 80 intentos para garantizar convergencia dentro de la ventana de score
-        final activeSignatures = attempt < 80 ? List<String>.unmodifiable(recentSignatures) : const <String>[];
-        final attemptConfig = GeneratorConfig(
-          rows: policy.rows,
-          columns: policy.columns,
-          suspectCount: policy.suspectCount,
-          objectCount: policy.objectCount,
-          targetDifficulty: policy.targetDifficulty,
-          minDifficultyScore: policy.minDifficultyScore,
-          maxDifficultyScore: policy.maxDifficultyScore,
-          randomSeed: currentSeed,
-          maxAttempts: 10,
-          recentSignatures: activeSignatures,
-          maxSimilarityThreshold: 0.78,
-        );
-
-        final result = _puzzleGenerator.generate(attemptConfig);
-        if (result == null) {
-          diagnostics.add(GenerationRejectionDiagnostic(
-            attempt: attempt + 1,
-            seed: currentSeed,
-            reason: 'puzzle_generator_null_result',
-          ));
-          continue;
-        }
-
-        final candidate = CaseData(
-          id: caseId,
-          title: 'Expediente #${caseNumber.toString().padLeft(2, '0')}: ${result.caseData.title}',
-          description: result.caseData.description,
-          difficulty: result.caseData.difficulty,
-          boardRows: result.caseData.boardRows,
-          boardColumns: result.caseData.boardColumns,
-          zones: result.caseData.zones,
-          suspects: result.caseData.suspects,
-          victimId: result.caseData.victimId,
-          killerId: result.caseData.killerId,
-          placedObjects: result.caseData.placedObjects,
-          clues: result.caseData.clues,
-          globalRules: result.caseData.globalRules,
-          solution: result.caseData.solution,
-          requiredCaseId: lastCaseId,
-          origin: CaseOrigin.campaign,
-        );
-
-        // 1. Regla obligatoria de campaña: Cada caso generado debe tener exactamente 1 regla global activa
-        if (candidate.globalRules.length != 1) {
-          diagnostics.add(GenerationRejectionDiagnostic(
-            attempt: attempt + 1,
-            seed: currentSeed,
-            reason: 'campaign_case_requires_exact_one_global_rule',
-          ));
-          continue;
-        }
-
-        // 2. Doble Validación de Integridad (Solver + HumanReplay == GroundTruth)
-        final valResult = _validator.validateDetailed(candidate);
-        if (!valResult.isValid) {
-          diagnostics.add(GenerationRejectionDiagnostic(
-            attempt: attempt + 1,
-            seed: currentSeed,
-            reason: 'integrity_validator_rejected: ${valResult.rejectionReason?.name}',
-            details: valResult.details,
-          ));
-          continue;
-        }
-
-        // 2. Simulación Humana para cálculo de Dificultad Deductiva Real
-        final simResult = _replay.simulate(candidate, candidate.clues);
-        final score = _analyzer.calculateScore(candidate, simResult: simResult);
-
-        // 3. Verificación de Rango de Política
-        if (score < policy.minDifficultyScore || score > policy.maxDifficultyScore) {
-          diagnostics.add(GenerationRejectionDiagnostic(
-            attempt: attempt + 1,
-            seed: currentSeed,
-            reason: 'difficulty_score_out_of_range',
-            details: 'score: $score, expected: [${policy.minDifficultyScore}..${policy.maxDifficultyScore}]',
-          ));
-          continue;
-        }
-
-        // 4. Verificación de Continuidad con el Nivel Anterior (evitar picos)
-        if (lastScore != null && (score - lastScore).abs() > policy.maxDeltaFromPrevious) {
-          diagnostics.add(GenerationRejectionDiagnostic(
-            attempt: attempt + 1,
-            seed: currentSeed,
-            reason: 'progression_jump_too_large',
-            details: 'delta: ${(score - lastScore).abs()}, maxAllowed: ${policy.maxDeltaFromPrevious}',
-          ));
-          continue;
-        }
-
-        // ¡Caso 100% Válido y Calibrado!
-        validCase = candidate;
-        winningSeed = currentSeed;
-        winningScore = score;
-        winningSignature = result.analysis.structuralSignature;
-        break;
-      }
-
-      if (validCase == null) {
-        throw StateError(
-          'Error crítico de generación en Nivel $levelIndex ($caseId): '
-          'No se pudo generar un caso válido tras 150 intentos.\n'
-          'Política: ${policy.rows}x${policy.columns}, ${policy.suspectCount} sospechosos, '
-          'score objetivo: ${policy.targetDifficultyScore} (tolerancia: ±${policy.scoreTolerance}).\n'
-          'Últimos diagnósticos:\n${diagnostics.reversed.take(5).join("\n")}',
-        );
-      }
+      final validCase = generated.validCase;
+      final winningSeed = generated.winningSeed;
+      final winningScore = generated.winningScore;
+      final winningSignature = generated.winningSignature;
 
       if (winningSignature != null && winningSignature.isNotEmpty) {
         recentSignatures.add(winningSignature);
@@ -375,4 +305,143 @@ class CaseCampaignService {
       zoneTheme: result.caseData.zoneTheme,
     );
   }
+}
+
+/// Genera y valida un único nivel de campaña (apto para ejecutarse en Isolate secundario).
+({
+  CaseData validCase,
+  int winningSeed,
+  int winningScore,
+  String? winningSignature,
+}) _generateSingleLevel({
+  required int levelIndex,
+  required int baseSeed,
+  required String? lastCaseId,
+  required int? lastScore,
+  required List<String> recentSignatures,
+  PuzzleGenerator? puzzleGenerator,
+  CaseIntegrityValidator? validator,
+  DifficultyAnalyzer? analyzer,
+  HumanDeductionReplay? replay,
+}) {
+  final generator = puzzleGenerator ?? PuzzleGenerator();
+  final integrityValidator = validator ?? CaseIntegrityValidator();
+  final difficultyAnalyzer = analyzer ?? DifficultyAnalyzer(PuzzleSolver());
+  final humanReplay = replay ?? const HumanDeductionReplay();
+
+  final caseNumber = levelIndex + 1;
+  final caseId = 'case_${caseNumber.toString().padLeft(3, '0')}';
+  final policy = LevelPolicy.forLevel(levelIndex);
+  final diagnostics = <GenerationRejectionDiagnostic>[];
+
+  for (int attempt = 0; attempt < 150; attempt++) {
+    final currentSeed = baseSeed + attempt * 17;
+    // Relajar el filtro de similitud tras 80 intentos para garantizar convergencia dentro de la ventana de score
+    final activeSignatures = attempt < 80 ? recentSignatures : const <String>[];
+    final attemptConfig = GeneratorConfig(
+      rows: policy.rows,
+      columns: policy.columns,
+      suspectCount: policy.suspectCount,
+      objectCount: policy.objectCount,
+      targetDifficulty: policy.targetDifficulty,
+      minDifficultyScore: policy.minDifficultyScore,
+      maxDifficultyScore: policy.maxDifficultyScore,
+      randomSeed: currentSeed,
+      maxAttempts: 10,
+      recentSignatures: activeSignatures,
+      maxSimilarityThreshold: 0.78,
+    );
+
+    final result = generator.generate(attemptConfig);
+    if (result == null) {
+      diagnostics.add(GenerationRejectionDiagnostic(
+        attempt: attempt + 1,
+        seed: currentSeed,
+        reason: 'puzzle_generator_null_result',
+      ));
+      continue;
+    }
+
+    final candidate = CaseData(
+      id: caseId,
+      title: 'Expediente #${caseNumber.toString().padLeft(2, '0')}: ${result.caseData.title}',
+      description: result.caseData.description,
+      difficulty: result.caseData.difficulty,
+      boardRows: result.caseData.boardRows,
+      boardColumns: result.caseData.boardColumns,
+      zones: result.caseData.zones,
+      suspects: result.caseData.suspects,
+      victimId: result.caseData.victimId,
+      killerId: result.caseData.killerId,
+      placedObjects: result.caseData.placedObjects,
+      clues: result.caseData.clues,
+      globalRules: result.caseData.globalRules,
+      solution: result.caseData.solution,
+      requiredCaseId: lastCaseId,
+      origin: CaseOrigin.campaign,
+    );
+
+    // 1. Regla obligatoria de campaña: Cada caso generado debe tener exactamente 1 regla global activa
+    if (candidate.globalRules.length != 1) {
+      diagnostics.add(GenerationRejectionDiagnostic(
+        attempt: attempt + 1,
+        seed: currentSeed,
+        reason: 'campaign_case_requires_exact_one_global_rule',
+      ));
+      continue;
+    }
+
+    // 2. Doble Validación de Integridad (Solver + HumanReplay == GroundTruth)
+    final valResult = integrityValidator.validateDetailed(candidate);
+    if (!valResult.isValid) {
+      diagnostics.add(GenerationRejectionDiagnostic(
+        attempt: attempt + 1,
+        seed: currentSeed,
+        reason: 'integrity_validator_rejected: ${valResult.rejectionReason?.name}',
+        details: valResult.details,
+      ));
+      continue;
+    }
+
+    // 3. Simulación Humana para cálculo de Dificultad Deductiva Real
+    final simResult = humanReplay.simulate(candidate, candidate.clues);
+    final score = difficultyAnalyzer.calculateScore(candidate, simResult: simResult);
+
+    // 4. Verificación de Rango de Política
+    if (score < policy.minDifficultyScore || score > policy.maxDifficultyScore) {
+      diagnostics.add(GenerationRejectionDiagnostic(
+        attempt: attempt + 1,
+        seed: currentSeed,
+        reason: 'difficulty_score_out_of_range',
+        details: 'score: $score, expected: [${policy.minDifficultyScore}..${policy.maxDifficultyScore}]',
+      ));
+      continue;
+    }
+
+    // 5. Verificación de Continuidad con el Nivel Anterior (evitar picos)
+    if (lastScore != null && (score - lastScore).abs() > policy.maxDeltaFromPrevious) {
+      diagnostics.add(GenerationRejectionDiagnostic(
+        attempt: attempt + 1,
+        seed: currentSeed,
+        reason: 'progression_jump_too_large',
+        details: 'delta: ${(score - lastScore).abs()}, maxAllowed: ${policy.maxDeltaFromPrevious}',
+      ));
+      continue;
+    }
+
+    return (
+      validCase: candidate,
+      winningSeed: currentSeed,
+      winningScore: score,
+      winningSignature: result.analysis.structuralSignature,
+    );
+  }
+
+  throw StateError(
+    'Error crítico de generación en Nivel $levelIndex ($caseId): '
+    'No se pudo generar un caso válido tras 150 intentos.\n'
+    'Política: ${policy.rows}x${policy.columns}, ${policy.suspectCount} sospechosos, '
+    'score objetivo: ${policy.targetDifficultyScore} (tolerancia: ±${policy.scoreTolerance}).\n'
+    'Últimos diagnósticos:\n${diagnostics.reversed.take(5).join("\n")}',
+  );
 }

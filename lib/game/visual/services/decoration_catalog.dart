@@ -18,8 +18,7 @@ class DecorationCatalog {
   final Map<String, DecorationCatalogEntry> _entries = {};
 
   void _registerInitialEntries() {
-    // Jardín botánico (decorations_garden)
-    // garden_09 (23, 170, 114×113): Fuente ornamental circular de piedra de dos niveles.
+    // 1. Jardín botánico (decorations_garden)
     register(const DecorationCatalogEntry(
       id: 'obj_fuente',
       atlasId: 'decorations_garden',
@@ -27,7 +26,6 @@ class DecorationCatalog {
       category: 'fountain',
       defaultScaleRatio: 0.78,
     ));
-    // garden_13 (561, 182, 98×88): Banco de piedra tallada para jardín.
     register(const DecorationCatalogEntry(
       id: 'obj_banco',
       atlasId: 'decorations_garden',
@@ -35,7 +33,6 @@ class DecorationCatalog {
       category: 'bench',
       defaultScaleRatio: 0.72,
     ));
-    // garden_11 (299, 173, 102×97): Macetón circular de piedra con plantas.
     register(const DecorationCatalogEntry(
       id: 'obj_maceta',
       atlasId: 'decorations_garden',
@@ -43,7 +40,6 @@ class DecorationCatalog {
       category: 'plant',
       defaultScaleRatio: 0.72,
     ));
-    // garden_06 (688, 33, 95×91): Arbusto florido de rosas.
     register(const DecorationCatalogEntry(
       id: 'obj_arbusto',
       atlasId: 'decorations_garden',
@@ -52,8 +48,7 @@ class DecorationCatalog {
       defaultScaleRatio: 0.70,
     ));
 
-    // Museo / Archivo (decorations_museum)
-    // museum_11 (297, 151, 48×117): Estatua clásica de bronce sobre pedestal.
+    // 2. Museo / Archivo / Teatro (decorations_museum)
     register(const DecorationCatalogEntry(
       id: 'obj_estatua',
       atlasId: 'decorations_museum',
@@ -61,7 +56,6 @@ class DecorationCatalog {
       category: 'statue',
       defaultScaleRatio: 0.76,
     ));
-    // museum_01 (17, 13, 94×114): Cuadro clásico con marco dorado.
     register(const DecorationCatalogEntry(
       id: 'obj_cuadro',
       atlasId: 'decorations_museum',
@@ -69,7 +63,6 @@ class DecorationCatalog {
       category: 'painting',
       defaultScaleRatio: 0.74,
     ));
-    // museum_29 (524, 439, 104×100): Sarcófago egipcio de piedra con efigie.
     register(const DecorationCatalogEntry(
       id: 'obj_sarcofago',
       atlasId: 'decorations_museum',
@@ -77,7 +70,6 @@ class DecorationCatalog {
       category: 'relic',
       defaultScaleRatio: 0.78,
     ));
-    // museum_04 (409, 17, 78×105): Pedestal de piedra.
     register(const DecorationCatalogEntry(
       id: 'obj_pedestal',
       atlasId: 'decorations_museum',
@@ -85,7 +77,6 @@ class DecorationCatalog {
       category: 'pedestal',
       defaultScaleRatio: 0.72,
     ));
-    // museum_05 (532, 13, 88×113): Vitrina de cristal sobre base de madera.
     register(const DecorationCatalogEntry(
       id: 'obj_vitrina',
       atlasId: 'decorations_museum',
@@ -93,9 +84,53 @@ class DecorationCatalog {
       category: 'showcase',
       defaultScaleRatio: 0.75,
     ));
-    // Nota: 'obj_anfora', 'obj_caballete' y 'obj_mesa_cultivo' no disponen de sprite
-    // individual en los atlas actuales y utilizan su representación vectorial dedicada
-    // en ArchitecturalFurnitureRenderer (_renderAmphora, _renderEasel, _renderPottingBench).
+    register(const DecorationCatalogEntry(
+      id: 'obj_baul',
+      atlasId: 'decorations_museum',
+      regionName: 'museum_14',
+      category: 'chest',
+      defaultScaleRatio: 0.72,
+    ));
+    register(const DecorationCatalogEntry(
+      id: 'obj_atril',
+      atlasId: 'decorations_museum',
+      regionName: 'museum_21',
+      category: 'lectern',
+      defaultScaleRatio: 0.74,
+    ));
+    register(const DecorationCatalogEntry(
+      id: 'obj_silla_terciopelo',
+      atlasId: 'decorations_museum',
+      regionName: 'museum_24',
+      category: 'seating',
+      defaultScaleRatio: 0.75,
+    ));
+    register(const DecorationCatalogEntry(
+      id: 'obj_columna',
+      atlasId: 'decorations_museum',
+      regionName: 'museum_31',
+      category: 'column',
+      defaultScaleRatio: 0.74,
+    ));
+
+    // 3. Mansión Clásica / Salón / Comedor (furniture_lounge)
+    register(const DecorationCatalogEntry(
+      id: 'obj_sillon',
+      atlasId: 'furniture_lounge',
+      regionName: 'lounge_07',
+      category: 'armchair',
+      defaultScaleRatio: 0.72,
+    ));
+    register(const DecorationCatalogEntry(
+      id: 'obj_aparador',
+      atlasId: 'furniture_lounge',
+      regionName: 'lounge_20',
+      category: 'sideboard',
+      defaultScaleRatio: 0.75,
+    ));
+
+    // Nota: 'obj_anfora', 'obj_caballete' y 'obj_mesa_cultivo' mantienen su representación
+    // vectorial dedicada en ArchitecturalFurnitureRenderer.
   }
 
   /// Registra una nueva entrada en el catálogo de decoración.
@@ -113,10 +148,6 @@ class DecorationCatalog {
   List<DecorationCatalogEntry> get allEntries => _entries.values.toList();
 
   /// Intenta resolver una entrada de decoración para un identificador de objeto.
-  ///
-  /// Si el identificador coincide con una entrada registrada, la retorna.
-  /// De lo contrario retorna `null` para activar el fallback inmediato
-  /// a [ArchitecturalFurnitureRenderer].
   DecorationCatalogEntry? findEntryForDecoration(String objectId) {
     if (hasEntry(objectId)) {
       return getEntry(objectId);

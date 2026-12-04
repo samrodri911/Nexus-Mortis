@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
+import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_clue_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 
-/// Panel interactivo y elegante que muestra las tarjetas de pistas de los sospechosos, la víctima y reglas de escenario.
+/// Expediente desplegable de declaraciones de sospechosos, pista de víctima y reglas de escenario.
+///
+/// Características:
+/// - Numeración editorial de evidencias (#01, #02...).
+/// - Retrato en miniatura de cada implicado junto a su declaración.
+/// - Resaltado automático de la declaración del sospechoso seleccionado actualmente.
+/// - Posibilidad de marcar pistas como revisadas/verificadas visualmente sin alterar la lógica.
 class CluePanel extends StatefulWidget {
   const CluePanel({
     super.key,
@@ -19,8 +29,20 @@ class CluePanel extends StatefulWidget {
 }
 
 class _CluePanelState extends State<CluePanel> {
-  bool _isExpanded = false; // Colapsado por defecto para maximizar espacio del tablero
+  bool _isExpanded = false;
   bool _showDescription = false;
+  final Set<String> _reviewedClueIds = {};
+
+  void _toggleReviewed(String id) {
+    NexusAudioService.instance.playSfx(NexusSfx.select);
+    setState(() {
+      if (_reviewedClueIds.contains(id)) {
+        _reviewedClueIds.remove(id);
+      } else {
+        _reviewedClueIds.add(id);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,8 +54,7 @@ class _CluePanelState extends State<CluePanel> {
     final countLabel = totalClues == 1 ? '1 disponible' : '$totalClues disponibles';
 
     final screenH = MediaQuery.sizeOf(context).height;
-    // Altura adaptativa para el estado expandido: protege el espacio del tablero en móviles pequeños
-    final maxExpandedH = (screenH * 0.32).clamp(180.0, 240.0);
+    final maxExpandedH = (screenH * 0.34).clamp(185.0, 260.0);
     final currentHeight = _isExpanded ? maxExpandedH : 46.0;
 
     return AnimatedContainer(
@@ -43,19 +64,19 @@ class _CluePanelState extends State<CluePanel> {
       height: currentHeight,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: const Color(0xFF14141E),
+        color: NexusColors.deskWalnut,
         border: Border(
           top: BorderSide(
-            color: _isExpanded ? const Color(0xFF384460) : const Color(0xFF28283C),
+            color: _isExpanded ? NexusColors.brassPrimary : NexusColors.deskBorder,
             width: 1.5,
           ),
         ),
         boxShadow: _isExpanded
             ? [
-                BoxShadow(
-                  color: Colors.black.withAlpha(90),
-                  blurRadius: 8,
-                  offset: const Offset(0, -3),
+                const BoxShadow(
+                  color: Color(0x88000000),
+                  blurRadius: 12,
+                  offset: Offset(0, -4),
                 ),
               ]
             : null,
@@ -63,9 +84,10 @@ class _CluePanelState extends State<CluePanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Barra de cabecera compacta táctil (Estado COLLAPSED / toggle)
+          // Cabecera táctil del expediente de pistas
           InkWell(
             onTap: () {
+              NexusAudioService.instance.playSfx(NexusSfx.paper);
               setState(() {
                 _isExpanded = !_isExpanded;
               });
@@ -73,51 +95,45 @@ class _CluePanelState extends State<CluePanel> {
             child: Container(
               height: 44,
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              color: _isExpanded ? const Color(0xFF1A1A28) : const Color(0xFF14141E),
+              color: _isExpanded ? NexusColors.deskCedar : NexusColors.deskWalnut,
               child: Row(
                 children: [
                   const Icon(
-                    Icons.lightbulb_outline_rounded,
-                    color: Color(0xFFFFD700),
+                    Icons.description_outlined,
+                    color: NexusColors.brassBright,
                     size: 18,
                   ),
                   const SizedBox(width: 8),
                   const Text(
                     'PISTAS',
-                    style: TextStyle(
-                      color: Color(0xFFE2E2F0),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12.5,
-                      letterSpacing: 1.1,
-                    ),
+                    style: NexusTokens.hudLabel,
                   ),
                   const SizedBox(width: 10),
-                  // Badge con indicador de pistas disponibles
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF1F293D),
+                      color: NexusColors.deskAbyss,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: const Color(0xFF3B4D70),
+                        color: NexusColors.brassBurnished,
                         width: 1.0,
                       ),
                     ),
                     child: Text(
                       countLabel,
                       style: const TextStyle(
-                        color: Color(0xFF90CAF9),
+                        color: NexusColors.brassBright,
                         fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: 0.3,
                       ),
                     ),
                   ),
                   const Spacer(),
-                  // Botón "Ver Caso" (solo cuando está expandido)
                   if (_isExpanded && caseData != null && caseData.description.isNotEmpty) ...[
                     InkWell(
                       onTap: () {
+                        NexusAudioService.instance.playSfx(NexusSfx.paper);
                         setState(() {
                           _showDescription = !_showDescription;
                         });
@@ -129,17 +145,19 @@ class _CluePanelState extends State<CluePanel> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              _showDescription ? Icons.visibility_off : Icons.menu_book,
-                              color: const Color(0xFF8C9EFF),
+                              _showDescription
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.menu_book_rounded,
+                              color: NexusColors.brassPrimary,
                               size: 13,
                             ),
                             const SizedBox(width: 4),
                             Text(
                               _showDescription ? 'Ocultar Caso' : 'Ver Caso',
                               style: const TextStyle(
-                                color: Color(0xFF8C9EFF),
+                                color: NexusColors.brassPrimary,
                                 fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
@@ -148,12 +166,11 @@ class _CluePanelState extends State<CluePanel> {
                     ),
                     const SizedBox(width: 8),
                   ],
-                  // Icono indicador de expansión/colapso
                   Icon(
                     _isExpanded
                         ? Icons.keyboard_arrow_down_rounded
                         : Icons.keyboard_arrow_up_rounded,
-                    color: Colors.white70,
+                    color: NexusColors.brassBright,
                     size: 22,
                   ),
                 ],
@@ -161,110 +178,165 @@ class _CluePanelState extends State<CluePanel> {
             ),
           ),
 
-          // Contenido desplegable (activo solo cuando está EXPANDED)
+          // Lista desplegable de declaraciones y reglas
           if (_isExpanded)
             Expanded(
-              child: clues.isEmpty && (caseData == null || caseData.globalRules.isEmpty)
-                  ? const Center(
+              child: ValueListenableBuilder<int>(
+                valueListenable: widget.controller.version,
+                builder: (context, _, _) {
+                  final activeSuspectId = widget.controller.selectedSuspect?.id;
+
+                  if (clues.isEmpty && (caseData == null || caseData.globalRules.isEmpty)) {
+                    return const Center(
                       child: Text(
                         'No hay tarjetas de pistas disponibles.',
-                        style: TextStyle(color: Colors.white54, fontSize: 12),
+                        style: NexusTokens.bodySecondary,
                       ),
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      children: [
-                        // Contexto / Descripción del caso
-                        if (_showDescription && caseData != null) ...[
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(10),
-                            margin: const EdgeInsets.only(bottom: 6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF1F1F30),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: const Color(0xFF383850)),
-                            ),
-                            child: Text(
-                              caseData.description,
-                              style: const TextStyle(
-                                color: Color(0xFFD0D0E2),
-                                fontSize: 11.5,
-                                height: 1.3,
-                                fontStyle: FontStyle.italic,
-                              ),
+                    );
+                  }
+
+                  return ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    children: [
+                      if (_showDescription && caseData != null) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          margin: const EdgeInsets.only(bottom: 7),
+                          decoration: BoxDecoration(
+                            color: NexusColors.parchmentBase,
+                            borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+                            border: Border.all(color: NexusColors.parchmentShadow),
+                          ),
+                          child: Text(
+                            caseData.description,
+                            style: NexusTokens.bodyPrimary.copyWith(
+                              color: NexusColors.inkCharcoal,
+                              fontSize: 12,
+                              fontStyle: FontStyle.italic,
                             ),
                           ),
-                        ],
+                        ),
+                      ],
 
-                        // Reglas globales del escenario (si existen)
-                        if (caseData != null && caseData.globalRules.isNotEmpty)
-                          ...caseData.globalRules.map((rule) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              margin: const EdgeInsets.only(bottom: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF182332),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFF00ACC1), width: 1.2),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF00ACC1).withAlpha(50),
-                                      borderRadius: BorderRadius.circular(4),
-                                      border: Border.all(color: const Color(0xFF00ACC1), width: 1),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.gavel_rounded, color: Color(0xFF80DEEA), size: 11),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'PISTA GENERAL',
-                                          style: TextStyle(
-                                            color: Color(0xFF80DEEA),
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 9.5,
-                                            letterSpacing: 0.8,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                      if (caseData != null && caseData.globalRules.isNotEmpty)
+                        ...caseData.globalRules.asMap().entries.map((entry) {
+                          final rule = entry.value;
+                          final ruleKey = 'rule_${rule.id}';
+                          final isReviewed = _reviewedClueIds.contains(ruleKey);
+
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: GestureDetector(
+                              onTap: () => _toggleReviewed(ruleKey),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isReviewed
+                                      ? NexusColors.deskMahogany
+                                      : const Color(0xFF17272B),
+                                  borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+                                  border: Border.all(
+                                    color: isReviewed
+                                        ? NexusColors.deskBorder
+                                        : NexusColors.tealRule,
+                                    width: 1.2,
                                   ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      rule.text,
-                                      style: const TextStyle(
-                                        color: Color(0xFFE0F7FA),
-                                        fontSize: 11.5,
-                                        height: 1.25,
-                                        fontWeight: FontWeight.w500,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: NexusColors.tealRule.withAlpha(55),
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(
+                                          color: NexusColors.tealBright.withAlpha(180),
+                                        ),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.gavel_rounded,
+                                            color: NexusColors.tealBright,
+                                            size: 11,
+                                          ),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'PISTA GENERAL',
+                                            style: TextStyle(
+                                              color: NexusColors.tealBright,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 9.5,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        rule.text,
+                                        style: NexusTokens.clueTestimony.copyWith(
+                                          color: isReviewed
+                                              ? NexusColors.textMuted
+                                              : NexusColors.textIvory,
+                                          decoration: isReviewed
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isReviewed)
+                                      const Padding(
+                                        padding: EdgeInsets.only(left: 6, top: 2),
+                                        child: Icon(
+                                          Icons.check_circle_outline_rounded,
+                                          size: 14,
+                                          color: NexusColors.emeraldBright,
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            );
-                          }),
-
-                        // Lista de tarjetas de declaraciones de sospechosos
-                        ...clues.map((clue) {
-                          final suspectName = _resolveSuspectName(clue.suspectId, caseData);
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 5),
-                            child: _SuspectClueCardWidget(
-                              clue: clue,
-                              suspectName: suspectName,
                             ),
                           );
                         }),
-                      ],
-                    ),
+
+                      ...clues.asMap().entries.map((entry) {
+                        final idx = entry.key + 1;
+                        final clue = entry.value;
+                        final suspectName = _resolveSuspectName(clue.suspectId, caseData);
+                        final isHighlighted = activeSuspectId != null &&
+                            activeSuspectId == clue.suspectId;
+                        final isReviewed = _reviewedClueIds.contains(clue.id);
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _SuspectClueCardWidget(
+                            indexNumber: idx,
+                            clue: clue,
+                            suspectName: suspectName,
+                            victimId: caseData?.victimId,
+                            isHighlighted: isHighlighted,
+                            isReviewed: isReviewed,
+                            onTap: () => _toggleReviewed(clue.id),
+                          ),
+                        );
+                      }),
+                    ],
+                  );
+                },
+              ),
             ),
         ],
       ),
@@ -286,63 +358,137 @@ class _CluePanelState extends State<CluePanel> {
 
 class _SuspectClueCardWidget extends StatelessWidget {
   const _SuspectClueCardWidget({
+    required this.indexNumber,
     required this.clue,
     required this.suspectName,
+    required this.victimId,
+    required this.isHighlighted,
+    required this.isReviewed,
+    required this.onTap,
   });
 
+  final int indexNumber;
   final SpatialClueData clue;
   final String suspectName;
+  final String? victimId;
+  final bool isHighlighted;
+  final bool isReviewed;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final isVictim = clue.isVictimCard || suspectName == 'VÍCTIMA';
+    final profile = SuspectVisualProfile.resolve(
+      clue.suspectId,
+      suspectName,
+      victimId: victimId,
+    );
 
-    final badgeColor = isVictim ? const Color(0xFFE53935) : const Color(0xFF3949AB);
-    final cardBgColor = isVictim ? const Color(0xFF201416) : const Color(0xFF181826);
-    final borderColor = isVictim ? const Color(0xFF5A2226) : const Color(0xFF2C2C44);
+    final bgColor = isReviewed
+        ? NexusColors.deskMahogany
+        : isVictim
+            ? const Color(0xFF281315)
+            : isHighlighted
+                ? Color.lerp(NexusColors.deskCedar, profile.accentColor, 0.20)!
+                : NexusColors.deskCedar.withAlpha(195);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: cardBgColor,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: borderColor, width: 1),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Badge del personaje
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: badgeColor.withAlpha(50),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: badgeColor, width: 1),
+    final borderColor = isReviewed
+        ? NexusColors.deskBorder
+        : isHighlighted
+            ? NexusColors.brassBright
+            : isVictim
+                ? NexusColors.waxCrimson
+                : profile.accentColor.withAlpha(135);
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+          border: Border.all(
+            color: borderColor,
+            width: isHighlighted ? 1.4 : 1.0,
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SuspectAvatarWidget(
+              suspectId: clue.suspectId,
+              suspectName: suspectName,
+              victimId: victimId,
+              size: 28,
+              isSelected: isHighlighted,
             ),
-            child: Text(
-              suspectName,
-              style: TextStyle(
-                color: isVictim ? const Color(0xFFFF8A80) : const Color(0xFF9FA8DA),
-                fontWeight: FontWeight.bold,
-                fontSize: 10,
-                letterSpacing: 0.8,
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        '#${indexNumber.toString().padLeft(2, '0')}',
+                        style: NexusTokens.archivalCode.copyWith(
+                          fontSize: 9.5,
+                          color: NexusColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: profile.accentColor.withAlpha(42),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: profile.accentColor.withAlpha(180),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          suspectName,
+                          style: TextStyle(
+                            color: isVictim
+                                ? const Color(0xFFFFA4A4)
+                                : NexusColors.textIvory,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 9.5,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      if (isReviewed)
+                        const Icon(
+                          Icons.check_circle_outline_rounded,
+                          size: 13,
+                          color: NexusColors.emeraldBright,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    clue.text,
+                    style: NexusTokens.clueTestimony.copyWith(
+                      color: isReviewed
+                          ? NexusColors.textMuted
+                          : isVictim
+                              ? const Color(0xFFFFD8D8)
+                              : NexusColors.textIvory,
+                      fontStyle: isVictim ? FontStyle.italic : FontStyle.normal,
+                      decoration: isReviewed ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          // Texto compuesto de la tarjeta
-          Expanded(
-            child: Text(
-              clue.text,
-              style: TextStyle(
-                color: isVictim ? const Color(0xFFFFCDD2) : const Color(0xFFE8E8F2),
-                fontSize: 12,
-                height: 1.25,
-                fontStyle: isVictim ? FontStyle.italic : FontStyle.normal,
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
+import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/features/case_selection/case_selection_page.dart';
 import 'package:nexus_mortis/features/home/home_page.dart';
 import 'package:nexus_mortis/game/hints/services/hint_economy_service.dart';
@@ -9,7 +13,7 @@ import 'package:nexus_mortis/game/save_state/models/active_game_state.dart';
 import 'package:nexus_mortis/game/save_state/save_game_service.dart';
 import 'package:nexus_mortis/game/session/services/game_session_service.dart';
 
-/// Pantalla intermedia para decidir si continuar o abandonar una partida en curso.
+/// Pantalla de reanudación del expediente abierto sobre la mesa de investigación.
 class ResumeGamePage extends StatelessWidget {
   const ResumeGamePage({
     super.key,
@@ -29,12 +33,13 @@ class ResumeGamePage extends StatelessWidget {
   final GameSessionService sessionService;
 
   Future<void> _onContinue(BuildContext context, CaseData caseData) async {
+    NexusAudioService.instance.playSfx(NexusSfx.paper);
     await sessionService.resumeGame(saveState, caseData);
 
     if (!context.mounted) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (context) => HomePage(
+      buildNexusRoute(
+        HomePage(
           sessionService: sessionService,
           economyService: economyService,
           proceduralCaseService: proceduralCaseService,
@@ -44,12 +49,13 @@ class ResumeGamePage extends StatelessWidget {
   }
 
   Future<void> _onAbandon(BuildContext context) async {
+    NexusAudioService.instance.playSfx(NexusSfx.select);
     await sessionService.abandonGame();
     if (!context.mounted) return;
 
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (context) => CaseSelectionPage(
+      buildNexusRoute(
+        CaseSelectionPage(
           progressionService: progressionService,
           saveGameService: saveGameService,
           economyService: economyService,
@@ -58,6 +64,14 @@ class ResumeGamePage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _formatTimeAgo(DateTime savedAt) {
+    final diff = DateTime.now().difference(savedAt);
+    if (diff.inDays > 0) return 'Hace ${diff.inDays} días';
+    if (diff.inHours > 0) return 'Hace ${diff.inHours} horas';
+    if (diff.inMinutes > 0) return 'Hace ${diff.inMinutes} minutos';
+    return 'Hace unos instantes';
   }
 
   @override
@@ -70,20 +84,21 @@ class ResumeGamePage extends StatelessWidget {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
-            backgroundColor: Colors.black,
-            body: Center(child: CircularProgressIndicator()),
+            backgroundColor: NexusColors.deskMahogany,
+            body: Center(
+              child: CircularProgressIndicator(color: NexusColors.brassPrimary),
+            ),
           );
         }
 
         final caseData = snapshot.data;
         if (caseData == null) {
-          // Si el caso guardado ya no existe, limpiar y salir
           sessionService.abandonGame();
-          // Retrasamos la navegación para evitar problemas con el build actual
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!context.mounted) return;
             Navigator.of(context).pushReplacement(
-              MaterialPageRoute(
-                builder: (_) => CaseSelectionPage(
+              buildNexusRoute(
+                CaseSelectionPage(
                   progressionService: progressionService,
                   saveGameService: saveGameService,
                   economyService: economyService,
@@ -93,75 +108,156 @@ class ResumeGamePage extends StatelessWidget {
               ),
             );
           });
-          return const Scaffold(backgroundColor: Colors.black);
+          return const Scaffold(backgroundColor: NexusColors.deskMahogany);
         }
 
-        // Formatear la fecha
-        final diff = DateTime.now().difference(saveState.savedAt);
-        String timeAgo = '';
-        if (diff.inDays > 0) {
-          timeAgo = 'Hace ${diff.inDays} días';
-        } else if (diff.inHours > 0) {
-          timeAgo = 'Hace ${diff.inHours} horas';
-        } else if (diff.inMinutes > 0) {
-          timeAgo = 'Hace ${diff.inMinutes} minutos';
-        } else {
-          timeAgo = 'Hace unos instantes';
-        }
+        final artAsset = resolveThemeIllustrationAsset(
+          caseData.zoneTheme,
+          titleHint: caseData.title,
+        );
+        final timeAgo = _formatTimeAgo(saveState.savedAt);
 
         return Scaffold(
-          backgroundColor: Colors.black,
-          body: Center(
-            child: Container(
-              width: 400,
-              padding: const EdgeInsets.all(32),
-              decoration: BoxDecoration(
-                color: Colors.grey[900],
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Continuar Investigación',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Colors.amber),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Caso: ${caseData.title}',
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Última sesión: $timeAgo',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white60),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 32),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      OutlinedButton(
-                        onPressed: () => _onAbandon(context),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.red,
-                          side: const BorderSide(color: Colors.red),
+          backgroundColor: NexusColors.deskMahogany,
+          body: DeskAtmosphereBackground(
+            child: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: BrassCornerFrame(
+                      backgroundColor: NexusColors.deskWalnut,
+                      accentColor: NexusColors.brassPrimary,
+                      padding: EdgeInsets.zero,
+                      shadows: NexusTokens.shadowDossier,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              height: 150,
+                              width: double.infinity,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.asset(
+                                    artAsset,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Container(
+                                      color: NexusColors.deskCedar,
+                                    ),
+                                  ),
+                                  Container(
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Color(0x28000000),
+                                          Color(0xEA201814),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const Positioned(
+                                    bottom: 12,
+                                    left: 18,
+                                    child: WaxSealBadge(
+                                      size: 44,
+                                      color: NexusColors.waxCrimson,
+                                      rimColor: NexusColors.brassBright,
+                                      icon: Icons.folder_open_rounded,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
+                              child: Column(
+                                children: [
+                                  const Text(
+                                    'EXPEDIENTE ABIERTO EN MESA',
+                                    style: NexusTokens.sectionOverline,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Continuar Investigación',
+                                    style: NexusTokens.displayMedium.copyWith(
+                                      fontSize: 21,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: NexusColors.parchmentBase,
+                                      borderRadius: BorderRadius.circular(
+                                        NexusTokens.radiusSm,
+                                      ),
+                                      border: Border.all(
+                                        color: NexusColors.parchmentShadow,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          caseData.title,
+                                          style: NexusTokens.dossierTitle.copyWith(
+                                            color: NexusColors.inkCharcoal,
+                                            fontSize: 16,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          'Última sesión: $timeAgo • Tablero ${caseData.boardRows}×${caseData.boardColumns}',
+                                          style: NexusTokens.bodySecondary.copyWith(
+                                            color: NexusColors.inkSepia,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 22),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton(
+                                          onPressed: () => _onAbandon(context),
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: NexusColors.waxBright,
+                                            side: const BorderSide(
+                                              color: NexusColors.waxCrimson,
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                          child: const Text('Abandonar'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: ElevatedButton(
+                                          onPressed: () => _onContinue(context, caseData),
+                                          child: const Text('Continuar'),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                        child: const Text('Abandonar'),
                       ),
-                      ElevatedButton(
-                        onPressed: () => _onContinue(context, caseData),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.amber,
-                          foregroundColor: Colors.black,
-                        ),
-                        child: const Text('Continuar'),
-                      ),
-                    ],
+                    ),
                   ),
-                ],
+                ),
               ),
             ),
           ),

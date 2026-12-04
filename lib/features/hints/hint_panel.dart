@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
+import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 import 'package:nexus_mortis/game/hints/models/hint_type.dart';
 import 'package:nexus_mortis/game/hints/services/hint_economy_service.dart';
@@ -6,6 +10,7 @@ import 'package:nexus_mortis/game/progression/progression_service.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/validation/validation_service.dart';
 
+/// Panel desplegable de informes confidenciales y ayudas del informador.
 class HintPanel extends StatefulWidget {
   const HintPanel({
     super.key,
@@ -39,16 +44,17 @@ class _HintPanelState extends State<HintPanel> {
     );
 
     if (result == null) {
+      NexusAudioService.instance.playSfx(NexusSfx.error);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("No tienes suficientes monedas."),
-          backgroundColor: Colors.red,
+          content: Text('No tienes suficientes monedas.'),
+          backgroundColor: NexusColors.waxCrimson,
         ),
       );
       return;
     }
 
-    // Al adquirir una pista con éxito, colapsamos el panel para devolver la atención al tablero
+    NexusAudioService.instance.playSfx(NexusSfx.paper);
     setState(() {
       _isExpanded = false;
     });
@@ -56,39 +62,64 @@ class _HintPanelState extends State<HintPanel> {
     showDialog(
       context: context,
       builder: (context) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1A1A24),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0xFF8A6D24), width: 1.2),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.lightbulb_rounded, color: Color(0xFFFFD700), size: 22),
-              SizedBox(width: 8),
-              Text(
-                "Informe del Informador",
-                style: TextStyle(
-                  color: Color(0xFFFFD700),
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          child: BrassCornerFrame(
+            backgroundColor: NexusColors.deskWalnut,
+            accentColor: NexusColors.brassPrimary,
+            padding: const EdgeInsets.all(20),
+            shadows: NexusTokens.shadowDossier,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Row(
+                  children: [
+                    WaxSealBadge(
+                      size: 36,
+                      color: NexusColors.waxCrimson,
+                      rimColor: NexusColors.brassBright,
+                      icon: Icons.lightbulb_rounded,
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Informe del Informador',
+                        style: NexusTokens.displayMedium,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          content: Text(
-            result.message,
-            style: const TextStyle(color: Color(0xFFE2E2F0), fontSize: 14, height: 1.4),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text(
-                "Entendido",
-                style: TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.bold),
-              ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: NexusColors.parchmentBase,
+                    borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+                    border: Border.all(color: NexusColors.parchmentShadow),
+                  ),
+                  child: Text(
+                    result.message,
+                    style: NexusTokens.bodyPrimary.copyWith(
+                      color: NexusColors.inkCharcoal,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      NexusAudioService.instance.playSfx(NexusSfx.select);
+                      Navigator.of(context).pop();
+                    },
+                    child: const Text('Entendido'),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         );
       },
     );
@@ -108,31 +139,23 @@ class _HintPanelState extends State<HintPanel> {
           height: currentHeight,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: const Color(0xFF14141E),
+            color: NexusColors.deskWalnut,
             border: Border(
               bottom: BorderSide(
-                color: _isExpanded ? const Color(0xFF384460) : const Color(0xFF28283C),
-                width: 1.5,
+                color: _isExpanded ? NexusColors.brassBurnished : NexusColors.deskBorder,
+                width: 1.2,
               ),
             ),
-            boxShadow: _isExpanded
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withAlpha(90),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ]
-                : null,
+            boxShadow: _isExpanded ? NexusTokens.shadowLow : null,
           ),
           child: SingleChildScrollView(
             physics: const NeverScrollableScrollPhysics(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Cabecera compacta táctil (Estado COLLAPSED / toggle)
                 InkWell(
                   onTap: () {
+                    NexusAudioService.instance.playSfx(NexusSfx.paper);
                     setState(() {
                       _isExpanded = !_isExpanded;
                     });
@@ -140,17 +163,16 @@ class _HintPanelState extends State<HintPanel> {
                   child: Container(
                     height: 38,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    color: _isExpanded ? const Color(0xFF1A1A28) : const Color(0xFF14141E),
+                    color: _isExpanded ? NexusColors.deskCedar : NexusColors.deskWalnut,
                     child: Row(
                       children: [
-                        // Saldo de monedas del jugador
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF231F10),
+                            color: NexusColors.deskAbyss,
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: const Color(0xFF8A6D24),
+                              color: NexusColors.brassBurnished,
                               width: 1.0,
                             ),
                           ),
@@ -159,57 +181,49 @@ class _HintPanelState extends State<HintPanel> {
                             children: [
                               const Icon(
                                 Icons.monetization_on_rounded,
-                                color: Color(0xFFFFD700),
-                                size: 15,
+                                color: NexusColors.brassBright,
+                                size: 14,
                               ),
                               const SizedBox(width: 5),
                               Text(
                                 '${progress.coins}',
                                 style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12.5,
-                                  color: Color(0xFFFFD700),
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                  color: NexusColors.brassBright,
                                 ),
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(width: 10),
-                        // Título de la sección
                         const Text(
                           'AYUDAS',
-                          style: TextStyle(
-                            color: Color(0xFFE2E2F0),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            letterSpacing: 1.1,
-                          ),
+                          style: NexusTokens.hudLabel,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          _isExpanded ? 'Toca para ocultar' : 'Consultar opciones',
-                          style: TextStyle(
-                            color: Colors.white.withAlpha(120),
-                            fontSize: 11,
+                        Expanded(
+                          child: Text(
+                            _isExpanded ? 'Toca para ocultar' : 'Consultar opciones',
+                            style: NexusTokens.bodySecondary.copyWith(fontSize: 11),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const Spacer(),
                         Icon(
                           _isExpanded
                               ? Icons.keyboard_arrow_up_rounded
                               : Icons.keyboard_arrow_down_rounded,
-                          color: const Color(0xFFFFD700),
+                          color: NexusColors.brassBright,
                           size: 20,
                         ),
                       ],
                     ),
                   ),
                 ),
-                // Opciones de ayuda expandidas con lo que cuestan
                 if (_isExpanded)
                   Container(
                     height: 84,
-                    padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+                    padding: const EdgeInsets.fromLTRB(10, 5, 10, 7),
                     child: Row(
                       children: [
                         Expanded(
@@ -281,16 +295,14 @@ class _HintOptionCard extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           decoration: BoxDecoration(
-            color: canAfford ? const Color(0xFF1E1E2E) : const Color(0xFF181822),
-            borderRadius: BorderRadius.circular(8),
+            color: canAfford ? NexusColors.deskCedar : NexusColors.deskMahogany,
+            borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
             border: Border.all(
-              color: canAfford
-                  ? const Color(0xFF8A6D24).withAlpha(160)
-                  : const Color(0xFF333344),
+              color: canAfford ? NexusColors.brassBurnished : NexusColors.deskBorder,
               width: 1.0,
             ),
           ),
@@ -303,15 +315,15 @@ class _HintOptionCard extends StatelessWidget {
                   Icon(
                     icon,
                     size: 13,
-                    color: canAfford ? const Color(0xFFFFD700) : Colors.grey,
+                    color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
                   ),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
                       title,
                       style: TextStyle(
-                        color: canAfford ? const Color(0xFFE2E2F0) : Colors.grey,
-                        fontWeight: FontWeight.bold,
+                        color: canAfford ? NexusColors.textIvory : NexusColors.textDisabled,
+                        fontWeight: FontWeight.w700,
                         fontSize: 11.5,
                       ),
                       overflow: TextOverflow.ellipsis,
@@ -323,7 +335,7 @@ class _HintOptionCard extends StatelessWidget {
               Text(
                 description,
                 style: TextStyle(
-                  color: canAfford ? const Color(0xFF90CAF9) : Colors.grey[600],
+                  color: canAfford ? NexusColors.textMuted : NexusColors.textDisabled,
                   fontSize: 9.5,
                 ),
                 textAlign: TextAlign.center,
@@ -332,14 +344,12 @@ class _HintOptionCard extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
                 decoration: BoxDecoration(
-                  color: canAfford ? const Color(0xFF2C2412) : const Color(0xFF222228),
+                  color: NexusColors.deskAbyss,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: canAfford
-                        ? const Color(0xFFFFD700).withAlpha(180)
-                        : Colors.grey[700]!,
+                    color: canAfford ? NexusColors.brassPrimary : NexusColors.deskBorder,
                     width: 0.8,
                   ),
                 ),
@@ -349,16 +359,16 @@ class _HintOptionCard extends StatelessWidget {
                     Text(
                       '$cost',
                       style: TextStyle(
-                        color: canAfford ? const Color(0xFFFFD700) : Colors.grey[500],
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                        color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(width: 3),
                     Icon(
                       Icons.monetization_on_rounded,
-                      color: canAfford ? const Color(0xFFFFD700) : Colors.grey[500],
-                      size: 12,
+                      color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
+                      size: 11,
                     ),
                   ],
                 ),

@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
 import 'package:flutter/painting.dart';
+import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 import 'package:nexus_mortis/game/board/models/zone_visual_theme.dart';
 import 'package:nexus_mortis/game/board/services/zone_geometry_builder.dart';
@@ -13,19 +14,21 @@ import 'package:nexus_mortis/game/visual/services/floor_catalog.dart';
 
 /// Componente responsable del plano arquitectónico base del tablero.
 ///
-/// Se ubica en [priority = 0] (capa inferior absoluta).
+/// Se ubica en [priority = 0] (capa base del plano).
 /// Dibuja en una sola pasada optimizada (con caché de [ui.Picture]):
 /// 1. Papel base arquitectónico.
-/// 2. Suelos texturizados y ambientación de cada habitación.
-/// 3. Alfombras y decoraciones ambientales confinadas dentro del perímetro de la zona.
-/// 4. Nombres de habitación con auto-fit, word-wrap y contorno exterior de alto contraste.
-/// 5. Cuadrícula técnica sutil.
+/// 2. Suelos texturizados mediante atlas (`floors_general`) o fallback vectorial.
+/// 3. Sombreado interior sutil de habitación y resaltado interactivo de zona seleccionada.
+/// 4. Alfombras confinadas dentro del perímetro de la zona.
+/// 5. Nombres de habitación con auto-fit, word-wrap y contorno arquitectónico fino.
+/// 6. Cuadrícula técnica sutil.
 class FloorPlanComponent extends PositionComponent {
   FloorPlanComponent({
     required this.controller,
     required super.size,
     this.geometry,
     this.visualPlan,
+    this.highlightedZoneId,
   }) {
     priority = 0;
   }
@@ -33,13 +36,15 @@ class FloorPlanComponent extends PositionComponent {
   final BoardController controller;
   ZoneGeometryResult? geometry;
   VisualMapPlan? visualPlan;
+  String? highlightedZoneId;
   static const _geometryBuilder = ZoneGeometryBuilder();
 
   ui.Picture? _cachedPicture;
   Vector2? _lastRecordedSize;
+  int _lastLoadedAtlasCount = -1;
 
-  static const _colorPaperBase    = ui.Color(0xFFF0EBE1); // Papel de plano arquitectónico cálido
-  static const _colorInternalGrid = ui.Color(0xFFD4CEC3); // Cuadrícula interna sutil técnica
+  static const _colorPaperBase = NexusColors.blueprintPaper;
+  static const _colorInternalGrid = NexusColors.blueprintGrid;
 
   @override
   Future<void> onLoad() async {
@@ -85,6 +90,14 @@ class FloorPlanComponent extends PositionComponent {
     }
   }
 
+  /// Resalta visualmente una habitación seleccionada desde la leyenda de zonas.
+  void setHighlightedZone(String? zoneId) {
+    if (highlightedZoneId != zoneId) {
+      highlightedZoneId = zoneId;
+      _rebuildCache(size);
+    }
+  }
+
   void _rebuildCache(Vector2 boardSize) {
     if (controller.cells.isEmpty || controller.cells[0].isEmpty) return;
     if (boardSize.x <= 0 || boardSize.y <= 0) return;
@@ -92,7 +105,6 @@ class FloorPlanComponent extends PositionComponent {
     final rows = controller.cells.length;
     final cols = controller.cells[0].length;
 
-    // Detectar celdas bloqueadas para que los nombres de habitación las eviten
     final blocked = <CellPosition>{};
     for (int r = 0; r < rows; r++) {
       for (int c = 0; c < cols; c++) {
@@ -102,18 +114,17 @@ class FloorPlanComponent extends PositionComponent {
       }
     }
 
-    // 1. Usar geometría compartida o calcularla
-    final geom = geometry ?? _geometryBuilder.build(
-      rows: rows,
-      columns: cols,
-      zones: controller.zones,
-      boardWidth: boardSize.x,
-      boardHeight: boardSize.y,
-      blockedCells: blocked,
-      theme: controller.zoneTheme,
-    );
+    final geom = geometry ??
+        _geometryBuilder.build(
+          rows: rows,
+          columns: cols,
+          zones: controller.zones,
+          boardWidth: boardSize.x,
+          boardHeight: boardSize.y,
+          blockedCells: blocked,
+          theme: controller.zoneTheme,
+        );
 
-    // 2. Mapear temas visuales por zona (incorporando VisualMapPlan si disponible)
     final themes = <String, ZoneVisualTheme>{};
     for (int i = 0; i < controller.zones.length; i++) {
       final zone = controller.zones[i];
@@ -121,7 +132,6 @@ class FloorPlanComponent extends PositionComponent {
       final roomPlan = visualPlan?.forZone(zone.id);
 
       if (roomPlan != null) {
-        // Sobreescribir suelo y alfombra con decisiones del plan visual
         themes[zone.id] = ZoneVisualTheme(
           archetype: baseTheme.archetype,
           displayName: baseTheme.displayName,
@@ -136,17 +146,16 @@ class FloorPlanComponent extends PositionComponent {
       }
     }
 
-    // 3. Grabar dibujo estático
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, boardSize.x, boardSize.y));
 
-    // A. Fondo base del plano / papel arquitectónico
+    // A. Fondo base del plano arquitectónico
     canvas.drawRect(
       Rect.fromLTWH(0, 0, boardSize.x, boardSize.y),
       Paint()..color = _colorPaperBase,
     );
 
-    // B. Texturas y ambientación de suelo por habitación
+    // B. Texturas, alfombras y ambientación de suelo por habitación
     for (final zone in controller.zones) {
       final path = geom.zoneFloorPaths[zone.id];
       final bounds = geom.zoneBoundingBoxes[zone.id];
@@ -154,8 +163,9 @@ class FloorPlanComponent extends PositionComponent {
       if (path == null || bounds == null || theme == null) continue;
 
       final visualCenter = geom.zoneVisualCenters[zone.id] ?? geom.zoneCentroids[zone.id];
+      final isHighlighted = highlightedZoneId != null && highlightedZoneId == zone.id;
+      final isDimmed = highlightedZoneId != null && !isHighlighted;
 
-      // Suelo texturizado claro (sprite de FloorCatalog si existe, o fallback vectorial)
       _renderRoomFloor(
         canvas: canvas,
         path: path,
@@ -165,7 +175,6 @@ class FloorPlanComponent extends PositionComponent {
         geom: geom,
       );
 
-      // Alfombra decorativa sutil (dibujada ÚNICAMENTE si fue evaluada y admitida en geom.zoneRugRects)
       final rugRect = geom.zoneRugRects[zone.id];
       if (rugRect != null) {
         theme.renderRug(
@@ -177,7 +186,32 @@ class FloorPlanComponent extends PositionComponent {
         );
       }
 
-      // Nombre de la habitación con auto-fit, word-wrap y contorno exterior negro
+      // Atenuación suave de zonas no seleccionadas o iluminación dorada de zona activa
+      if (isDimmed) {
+        canvas.save();
+        canvas.clipPath(path);
+        canvas.drawRect(
+          bounds,
+          Paint()..color = const Color(0x2218120E),
+        );
+        canvas.restore();
+      } else if (isHighlighted) {
+        canvas.save();
+        canvas.clipPath(path);
+        canvas.drawRect(
+          bounds,
+          Paint()..color = theme.accentColor.withAlpha(34),
+        );
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = theme.accentColor.withAlpha(195)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.5,
+        );
+        canvas.restore();
+      }
+
       if (visualCenter != null) {
         theme.renderRoomWatermark(
           canvas: canvas,
@@ -190,10 +224,10 @@ class FloorPlanComponent extends PositionComponent {
       }
     }
 
-    // C. Cuadrícula interna sutil (1px, #D4CEC3) en todas las aristas de celda
-    final gridWidth = (geom.cellWidth * 0.015).clamp(0.8, 1.2);
+    // C. Cuadrícula técnica arquitectónica sutil en aristas internas
+    final gridWidth = (geom.cellWidth * 0.015).clamp(0.8, 1.15);
     final gridPaint = Paint()
-      ..color = _colorInternalGrid
+      ..color = _colorInternalGrid.withAlpha(165)
       ..style = PaintingStyle.stroke
       ..strokeWidth = gridWidth;
 
@@ -209,6 +243,7 @@ class FloorPlanComponent extends PositionComponent {
     _cachedPicture?.dispose();
     _cachedPicture = recorder.endRecording();
     _lastRecordedSize = boardSize.clone();
+    _lastLoadedAtlasCount = AtlasManager.instance.loadedAtlasIds.length;
   }
 
   void _renderRoomFloor({
@@ -232,10 +267,11 @@ class FloorPlanComponent extends PositionComponent {
         canvas.save();
         canvas.clipPath(path);
 
-        // Fondo de tinte base suave para evitar artefactos en bordes
+        // Tinte cromático arquitectónico base de la habitación
         canvas.drawRect(bounds, Paint()..color = theme.tintColor);
 
-        // Mapear el sprite por celda para alineación geométrica precisa
+        // Textura de suelo del atlas mezclada suavemente para preservar legibilidad máxima
+        final floorPaint = Paint()..color = const Color(0xBAFFFFFF);
         for (final cell in zone.cells) {
           final cellRect = Rect.fromLTWH(
             cell.col * geom.cellWidth,
@@ -243,22 +279,31 @@ class FloorPlanComponent extends PositionComponent {
             geom.cellWidth,
             geom.cellHeight,
           );
-          // Opacidad y tinte sutil para preservar bajo contraste y legibilidad
-          final floorPaint = Paint()..color = const Color(0xE6FFFFFF);
           sprite.renderRect(canvas, cellRect, overridePaint: floorPaint);
         }
+
+        // Oclusión ambiental perimetral interior junto a los muros
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = const Color(0x20221810)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.2,
+        );
 
         canvas.restore();
         return;
       }
     }
 
-    // Fallback garantizado a dibujo vectorial existente
     theme.renderFloorTexture(canvas, path, bounds, geom.cellWidth);
   }
 
   @override
   void render(Canvas canvas) {
+    if (_lastLoadedAtlasCount != AtlasManager.instance.loadedAtlasIds.length) {
+      _rebuildCache(size);
+    }
     if (_cachedPicture != null) {
       canvas.drawPicture(_cachedPicture!);
     }
