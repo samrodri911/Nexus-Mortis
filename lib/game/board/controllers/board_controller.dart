@@ -6,6 +6,7 @@ import 'package:nexus_mortis/game/clues/models/spatial_clue_data.dart';
 import 'package:nexus_mortis/game/clues/models/suspect_data.dart';
 import 'package:nexus_mortis/game/player/models/player_assignment.dart';
 import 'package:nexus_mortis/game/player/models/player_board_state.dart';
+import 'package:nexus_mortis/game/puzzles/models/board_rule_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/cell_position.dart';
 import 'package:nexus_mortis/game/puzzles/models/placed_object_data.dart';
@@ -33,6 +34,7 @@ class BoardController {
     required this.placedObjects,
     required this.zones,
     this.zoneTheme,
+    this.globalRules = const [],
   });
 
   /// Construye el controlador extrayendo solo lo necesario del [CaseData].
@@ -67,6 +69,7 @@ class BoardController {
       placedObjects: caseData.placedObjects,
       zones: caseData.zones,
       zoneTheme: caseData.zoneTheme,
+      globalRules: caseData.globalRules,
     );
   }
 
@@ -74,22 +77,49 @@ class BoardController {
   factory BoardController.fromSaveState(CaseData caseData, ActiveGameState saveState) {
     final controller = BoardController.fromCase(caseData);
 
-    for (int r = 0; r < controller.cells.length; r++) {
-      for (int c = 0; c < controller.cells[r].length; c++) {
-        final cell = controller.cells[r][c];
-        // Encontrar el snapshot correspondiente a la celda original (r, c)
-        // Como la lista de snapshots es un vector lineal, calculamos el índice:
-        // índice = r * columnas + c
-        final snapshot = saveState.cells[r * caseData.boardColumns + c];
+    final expectedCount = caseData.boardRows * caseData.boardColumns;
+    if (saveState.cells.length == expectedCount) {
+      final validSuspectIds = controller.suspects.map((s) => s.id).toSet();
 
-        cell.candidateSuspectIds.addAll(snapshot.candidateIds);
-        cell.confirmedSuspectId = snapshot.confirmedSuspectId;
-        cell.annotation = snapshot.eliminated ? CellAnnotation.eliminated : CellAnnotation.none;
-        cell.autoEliminationSources.addAll(snapshot.autoEliminationSources);
+      for (int r = 0; r < controller.cells.length; r++) {
+        for (int c = 0; c < controller.cells[r].length; c++) {
+          final cell = controller.cells[r][c];
+          if (cell.isBlocked) continue;
 
-        // Reconstruir la fuente de verdad de las confirmaciones
-        if (snapshot.confirmedSuspectId != null) {
-          controller._confirmedAssignments[snapshot.confirmedSuspectId!] = CellPosition(r, c);
+          final snapshot = saveState.cells[r * caseData.boardColumns + c];
+
+          cell.candidateSuspectIds.addAll(
+            snapshot.candidateIds.where(validSuspectIds.contains),
+          );
+          if (snapshot.confirmedSuspectId != null &&
+              validSuspectIds.contains(snapshot.confirmedSuspectId)) {
+            cell.confirmedSuspectId = snapshot.confirmedSuspectId;
+            controller._confirmedAssignments[snapshot.confirmedSuspectId!] =
+                CellPosition(r, c);
+          }
+          cell.annotation =
+              snapshot.eliminated ? CellAnnotation.eliminated : CellAnnotation.none;
+          cell.autoEliminationSources.addAll(
+            snapshot.autoEliminationSources.where(validSuspectIds.contains),
+          );
+        }
+      }
+    }
+
+    if (saveState.selectedSuspectId != null) {
+      for (final suspect in controller.suspects) {
+        if (suspect.id == saveState.selectedSuspectId) {
+          controller.selectedSuspect = suspect;
+          break;
+        }
+      }
+    }
+
+    if (saveState.activeToolName != null) {
+      for (final tool in ToolMode.values) {
+        if (tool.name == saveState.activeToolName) {
+          controller.activeTool = tool;
+          break;
         }
       }
     }
@@ -103,12 +133,23 @@ class BoardController {
   final List<PlacedObjectData> placedObjects;
   final List<ZoneData> zones;
   final ZoneTheme? zoneTheme;
+  final List<BoardRuleData> globalRules;
+
+  /// True si el caso contiene una regla global vinculada a presencia/ausencia de objetos en la escena.
+  bool get hasObjectPresenceRule => globalRules.any(
+        (r) =>
+            r.type == BoardRuleType.crimeSceneHasNoObject ||
+            r.type == BoardRuleType.crimeSceneHasObject,
+      );
 
   SuspectData? selectedSuspect;
   ToolMode activeTool = ToolMode.candidate;
 
-  /// Callback invocado cuando ocurre una acción explícita de corrección o error (deshacer/desconfirmar).
+  /// Callback invocado cuando ocurre un error explícito de deducción.
   VoidCallback? onMistakeOccurred;
+
+  /// Callback invocado cuando el jugador intenta marcar un candidato sin sospechoso seleccionado.
+  VoidCallback? onCandidateRequiresSuspect;
 
   /// Versión de estado. Cada mutación incrementa este valor.
   /// Los widgets de Flutter pueden usar [ValueListenableBuilder] para
@@ -118,6 +159,130 @@ class BoardController {
   /// Fuente de verdad de las confirmaciones activas (ID sospechoso → posición).
   /// Las celdas derivan su [CellData.confirmedSuspectId] de este mapa.
   final Map<String, CellPosition> _confirmedAssignments = {};
+
+  /// Candidatos de otros sospechosos ocultados temporalmente al generarse un Auto-X,
+  /// para restaurarlos limpiamente si el sello se levanta.
+  final Map<String, Map<CellPosition, Set<String>>> _stashedByAutoSource = {};
+
+  static const int _maxUndoDepth = 40;
+  final List<_BoardUndoSnapshot> _undoStack = [];
+
+  /// Indica si hay acciones en el historial que pueden deshacerse.
+  bool get canUndo => _undoStack.isNotEmpty;
+
+  /// Indica si existe al menos una marca o confirmación del jugador en el tablero.
+  bool get hasAnyMarks {
+    if (_confirmedAssignments.isNotEmpty) return true;
+    for (final row in cells) {
+      for (final cell in row) {
+        if (cell.isBlocked) continue;
+        if (cell.annotation != CellAnnotation.none ||
+            cell.candidateSuspectIds.isNotEmpty) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Cantidad de marcas manuales o confirmaciones activas (para diálogo de limpieza).
+  int get manualMarkCount {
+    int count = _confirmedAssignments.length;
+    for (final row in cells) {
+      for (final cell in row) {
+        if (cell.isBlocked) continue;
+        if (cell.annotation != CellAnnotation.none) count++;
+        count += cell.candidateSuspectIds.length;
+      }
+    }
+    return count;
+  }
+
+  void _pushUndoSnapshot() {
+    final gridCopy = [
+      for (final row in cells)
+        [
+          for (final cell in row)
+            _CellUndoState(
+              annotation: cell.annotation,
+              candidates: Set<String>.from(cell.candidateSuspectIds),
+              confirmedSuspectId: cell.confirmedSuspectId,
+              autoSources: Set<String>.from(cell.autoEliminationSources),
+            ),
+        ],
+    ];
+    final stashCopy = <String, Map<CellPosition, Set<String>>>{};
+    for (final entry in _stashedByAutoSource.entries) {
+      stashCopy[entry.key] = {
+        for (final cellEntry in entry.value.entries)
+          cellEntry.key: Set<String>.from(cellEntry.value),
+      };
+    }
+
+    _undoStack.add(
+      _BoardUndoSnapshot(
+        confirmedAssignments: Map<String, CellPosition>.from(_confirmedAssignments),
+        stashedByAutoSource: stashCopy,
+        grid: gridCopy,
+      ),
+    );
+    if (_undoStack.length > _maxUndoDepth) {
+      _undoStack.removeAt(0);
+    }
+  }
+
+  /// Revierte la última mutación de marcas/confirmación sobre el tablero.
+  bool undo() {
+    if (_undoStack.isEmpty) return false;
+    final snap = _undoStack.removeLast();
+
+    _confirmedAssignments
+      ..clear()
+      ..addAll(snap.confirmedAssignments);
+
+    _stashedByAutoSource
+      ..clear()
+      ..addAll(snap.stashedByAutoSource);
+
+    for (int r = 0; r < cells.length; r++) {
+      for (int c = 0; c < cells[r].length; c++) {
+        final cell = cells[r][c];
+        if (cell.isBlocked) continue;
+        final saved = snap.grid[r][c];
+        cell.annotation = saved.annotation;
+        cell.confirmedSuspectId = saved.confirmedSuspectId;
+        cell.candidateSuspectIds
+          ..clear()
+          ..addAll(saved.candidates);
+        cell.autoEliminationSources
+          ..clear()
+          ..addAll(saved.autoSources);
+      }
+    }
+
+    _notifyChanged();
+    return true;
+  }
+
+  /// Limpia todas las marcas manuales, Auto-X y confirmaciones (reversible vía [undo]).
+  bool clearAllMarks() {
+    if (!hasAnyMarks) return false;
+    _pushUndoSnapshot();
+
+    _confirmedAssignments.clear();
+    _stashedByAutoSource.clear();
+    for (final row in cells) {
+      for (final cell in row) {
+        if (cell.isBlocked) continue;
+        cell.annotation = CellAnnotation.none;
+        cell.confirmedSuspectId = null;
+        cell.candidateSuspectIds.clear();
+        cell.autoEliminationSources.clear();
+      }
+    }
+    _notifyChanged();
+    return true;
+  }
 
   // ─── Notificación ─────────────────────────────────────────────────────────
 
@@ -155,6 +320,10 @@ class BoardController {
     return cell.isBlocked || cell.confirmedSuspectId != null;
   }
 
+  /// Devuelve true si todos los implicados (sospechosos y víctima) tienen posición confirmada.
+  bool get areAllSuspectsConfirmed =>
+      _confirmedAssignments.length == suspects.length;
+
   /// Devuelve true si el sospechoso tiene una posición confirmada.
   bool isSuspectConfirmed(String suspectId) =>
       _confirmedAssignments.containsKey(suspectId);
@@ -172,6 +341,7 @@ class BoardController {
     final cell = cells[row][col];
 
     if (activeTool == ToolMode.eliminated) {
+      _pushUndoSnapshot();
       // Modo X: anotación global de la celda.
       if (cell.annotation == CellAnnotation.eliminated) {
         cell.annotation = CellAnnotation.none;
@@ -184,11 +354,15 @@ class BoardController {
       return true;
     } else if (activeTool == ToolMode.candidate) {
       // Modo Posible: requiere un sospechoso seleccionado.
-      if (selectedSuspect == null) return false;
+      if (selectedSuspect == null) {
+        onCandidateRequiresSuspect?.call();
+        return false;
+      }
 
       // Regla: si la celda tiene X manual, no se pueden agregar candidatos.
       if (cell.annotation == CellAnnotation.eliminated) return false;
 
+      _pushUndoSnapshot();
       final id = selectedSuspect!.id;
       if (cell.candidateSuspectIds.contains(id)) {
         cell.candidateSuspectIds.remove(id);
@@ -247,6 +421,8 @@ class BoardController {
   bool confirmSelectedSuspect() {
     if (!canConfirmSelectedSuspect()) return false;
 
+    _pushUndoSnapshot();
+
     final suspect = selectedSuspect!;
     final target = _getCandidatesFor(suspect.id).first;
     final targetCell = cells[target.row][target.col];
@@ -268,7 +444,7 @@ class BoardController {
       }
     }
 
-    // 5. Aplicar Auto-X en fila y columna.
+    // 5. Aplicar Auto-X en fila y columna (preservando candidatos ocultos de otros sospechosos).
     _applyAutoX(suspect.id, target);
 
     // ─── EXTENSION POINT: Statistics ───────────────────────────────────────
@@ -280,10 +456,12 @@ class BoardController {
   }
 
   /// Revierte la confirmación de un sospechoso.
-  /// Restaura la celda y elimina las Auto-X generadas por esa confirmación.
+  /// Restaura la celda, elimina las Auto-X generadas y devuelve candidatos previos si aplica.
   void unconfirmSuspect(String suspectId) {
     final pos = _confirmedAssignments[suspectId];
     if (pos == null) return;
+
+    _pushUndoSnapshot();
 
     final cell = cells[pos.row][pos.col];
 
@@ -306,17 +484,21 @@ class BoardController {
 
   /// Aplica Auto-X en la fila y columna de [pos] en nombre de [suspectId].
   void _applyAutoX(String suspectId, CellPosition pos) {
+    final stashed = _stashedByAutoSource.putIfAbsent(suspectId, () => {});
     for (int c = 0; c < cells[pos.row].length; c++) {
       if (c == pos.col) continue;
-      _addAutoSource(pos.row, c, suspectId);
+      _addAutoSource(pos.row, c, suspectId, stashed);
     }
     for (int r = 0; r < cells.length; r++) {
       if (r == pos.row) continue;
-      _addAutoSource(r, pos.col, suspectId);
+      _addAutoSource(r, pos.col, suspectId, stashed);
+    }
+    if (stashed.isEmpty) {
+      _stashedByAutoSource.remove(suspectId);
     }
   }
 
-  /// Elimina la Auto-X de [suspectId] en la fila y columna de [pos].
+  /// Elimina la Auto-X de [suspectId] en la fila y columna de [pos] y restaura candidatos ocultos.
   void _removeAutoX(String suspectId, CellPosition pos) {
     for (int c = 0; c < cells[pos.row].length; c++) {
       cells[pos.row][c].autoEliminationSources.remove(suspectId);
@@ -324,15 +506,42 @@ class BoardController {
     for (int r = 0; r < cells.length; r++) {
       cells[r][pos.col].autoEliminationSources.remove(suspectId);
     }
+
+    final stashed = _stashedByAutoSource.remove(suspectId);
+    if (stashed != null) {
+      for (final entry in stashed.entries) {
+        final p = entry.key;
+        final c = cells[p.row][p.col];
+        if (!c.isBlocked &&
+            c.confirmedSuspectId == null &&
+            c.annotation != CellAnnotation.eliminated &&
+            c.autoEliminationSources.isEmpty) {
+          for (final id in entry.value) {
+            if (!isSuspectConfirmed(id)) {
+              c.candidateSuspectIds.add(id);
+            }
+          }
+        }
+      }
+    }
   }
 
   /// Agrega [suspectId] a las fuentes de Auto-X de la celda (r, c),
   /// respetando las reglas: no sobreescribir objetos ni celdas confirmadas.
-  void _addAutoSource(int r, int c, String suspectId) {
+  void _addAutoSource(
+    int r,
+    int c,
+    String suspectId,
+    Map<CellPosition, Set<String>> stashed,
+  ) {
     final cell = cells[r][c];
     // No marcar sobre objetos físicos ni celdas ya confirmadas.
     if (cell.isBlocked || cell.confirmedSuspectId != null) return;
     cell.autoEliminationSources.add(suspectId);
+    if (cell.candidateSuspectIds.isNotEmpty) {
+      stashed[CellPosition(r, c)] = Set<String>.from(cell.candidateSuspectIds);
+      cell.candidateSuspectIds.clear();
+    }
   }
 
   // ─── EXTENSION POINT: Statistics ──────────────────────────────────────────
@@ -340,9 +549,8 @@ class BoardController {
     required String suspectId,
     required CellPosition? position, // null = desconfirmación
   }) {
-    if (position == null) {
-      onMistakeOccurred?.call();
-    }
+    // Desconfirmar un sello en la mesa de trabajo es una acción reversible del jugador
+    // y no penaliza estrellas ni errores de envío.
   }
   // ──────────────────────────────────────────────────────────────────────────
 
@@ -351,10 +559,9 @@ class BoardController {
   /// Extrae una fotografía del estado lógico actual del jugador
   /// para ser inyectada en el Validation System.
   ///
-  /// Las confirmaciones se exponen como asignaciones de 1 único candidato,
-  /// por lo que el [ValidationService] no necesita conocer el concepto de
-  /// confirmación directamente.
-  PlayerBoardState exportPlayerState() {
+  /// Cuando [onlyConfirmed] es `true`, únicamente exporta las posiciones
+  /// confirmadas explícitamente por el jugador (ignorando marcas tentativas).
+  PlayerBoardState exportPlayerState({bool onlyConfirmed = false}) {
     final assignmentsMap = <String, List<CellPosition>>{};
     for (final s in suspects) {
       assignmentsMap[s.id] = [];
@@ -369,8 +576,8 @@ class BoardController {
         // 1. Las confirmaciones tienen prioridad como posición única.
         if (cell.confirmedSuspectId != null) {
           assignmentsMap[cell.confirmedSuspectId!]?.add(CellPosition(r, c));
-        } else {
-          // 2. Recolectar candidatos normales.
+        } else if (!onlyConfirmed) {
+          // 2. Recolectar candidatos normales únicamente si no se restringe a confirmados.
           for (final suspectId in cell.candidateSuspectIds) {
             assignmentsMap[suspectId]?.add(CellPosition(r, c));
           }
@@ -416,6 +623,34 @@ class BoardController {
       caseId: caseId,
       cells: snapshots,
       savedAt: DateTime.now(),
+      selectedSuspectId: selectedSuspect?.id,
+      activeToolName: activeTool.name,
     );
   }
+}
+
+class _BoardUndoSnapshot {
+  const _BoardUndoSnapshot({
+    required this.confirmedAssignments,
+    required this.stashedByAutoSource,
+    required this.grid,
+  });
+
+  final Map<String, CellPosition> confirmedAssignments;
+  final Map<String, Map<CellPosition, Set<String>>> stashedByAutoSource;
+  final List<List<_CellUndoState>> grid;
+}
+
+class _CellUndoState {
+  const _CellUndoState({
+    required this.annotation,
+    required this.candidates,
+    required this.confirmedSuspectId,
+    required this.autoSources,
+  });
+
+  final CellAnnotation annotation;
+  final Set<String> candidates;
+  final String? confirmedSuspectId;
+  final Set<String> autoSources;
 }

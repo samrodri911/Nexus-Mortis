@@ -13,6 +13,10 @@ class PortraitSpriteCache {
   static final PortraitSpriteCache instance = PortraitSpriteCache._();
 
   final Map<String, ui.Image> _imagesByAsset = {};
+  Future<void>? _preloadFuture;
+
+  /// Número de retratos cargados actualmente en memoria (O(1)).
+  int get loadedCount => _imagesByAsset.length;
 
   static const List<String> _allPortraitAssets = [
     'assets/game/portraits/suspect_juan.png',
@@ -26,21 +30,35 @@ class PortraitSpriteCache {
     'assets/game/portraits/victim.png',
   ];
 
-  Future<void> preloadAll() async {
-    for (final path in _allPortraitAssets) {
-      if (_imagesByAsset.containsKey(path)) continue;
-      try {
-        final data = await rootBundle.load(path);
-        final codec = await ui.instantiateImageCodec(
-          data.buffer.asUint8List(),
-          targetWidth: 128,
-          targetHeight: 128,
-        );
-        final frame = await codec.getNextFrame();
-        _imagesByAsset[path] = frame.image;
-      } catch (_) {
-        // Fallback silencioso en tests sin assets
+  Future<void> preloadAll() {
+    if (_imagesByAsset.length == _allPortraitAssets.length) {
+      return Future.value();
+    }
+    return _preloadFuture ??= _preloadInternal();
+  }
+
+  Future<void> _preloadInternal() async {
+    try {
+      for (final path in _allPortraitAssets) {
+        if (_imagesByAsset.containsKey(path)) continue;
+        ui.Codec? codec;
+        try {
+          final data = await rootBundle.load(path);
+          codec = await ui.instantiateImageCodec(
+            data.buffer.asUint8List(),
+            targetWidth: 128,
+            targetHeight: 128,
+          );
+          final frame = await codec.getNextFrame();
+          _imagesByAsset[path] = frame.image;
+        } catch (_) {
+          // Fallback silencioso en tests sin assets
+        } finally {
+          codec?.dispose();
+        }
       }
+    } finally {
+      _preloadFuture = null;
     }
   }
 

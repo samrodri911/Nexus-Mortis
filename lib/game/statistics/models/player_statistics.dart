@@ -36,12 +36,15 @@ class PlayerStatistics {
   final int proceduralCasesSolved;
   final Map<String, int> bestStarsPerCase;
 
-  /// Retorna una nueva instancia acumulando los datos del resultado de una partida resuelta.
+  /// Retorna una nueva instancia acumulando el resultado sin inflar conteos ni estrellas al rejugar.
   PlayerStatistics copyWithResult(GameResult result) {
     if (!result.solved) return this;
 
+    final isReplay = bestStarsPerCase.containsKey(result.caseId);
     final newBestStars = Map<String, int>.from(bestStarsPerCase);
     final previousStars = newBestStars[result.caseId] ?? 0;
+    final deltaStars =
+        result.stars > previousStars ? result.stars - previousStars : 0;
     if (result.stars > previousStars) {
       newBestStars[result.caseId] = result.stars;
     }
@@ -49,13 +52,18 @@ class PlayerStatistics {
     final isCampaign = result.caseOrigin == CaseOrigin.campaign;
 
     return PlayerStatistics(
-      puzzlesSolved: puzzlesSolved + 1,
+      puzzlesSolved: isReplay ? puzzlesSolved : puzzlesSolved + 1,
       totalPlayTime: totalPlayTime + result.duration,
       totalHintsUsed: totalHintsUsed + result.hintsUsed,
       totalCoinsEarned: totalCoinsEarned + result.coinsEarned,
-      totalStarsEarned: totalStarsEarned + result.stars,
-      campaignCasesSolved: isCampaign ? campaignCasesSolved + 1 : campaignCasesSolved,
-      proceduralCasesSolved: !isCampaign ? proceduralCasesSolved + 1 : proceduralCasesSolved,
+      totalStarsEarned: isReplay
+          ? totalStarsEarned + deltaStars
+          : totalStarsEarned + result.stars,
+      campaignCasesSolved:
+          (!isReplay && isCampaign) ? campaignCasesSolved + 1 : campaignCasesSolved,
+      proceduralCasesSolved: (!isReplay && !isCampaign)
+          ? proceduralCasesSolved + 1
+          : proceduralCasesSolved,
       bestStarsPerCase: newBestStars,
     );
   }

@@ -4,6 +4,7 @@ import 'package:nexus_mortis/game/board/models/zone_visual_theme.dart';
 import 'package:nexus_mortis/game/puzzles/models/cell_position.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_theme.dart';
+import 'package:nexus_mortis/game/visual/models/furniture_type.dart';
 import 'package:nexus_mortis/game/visual/models/room_archetype.dart';
 import 'package:nexus_mortis/game/visual/models/visual_map_plan.dart';
 import 'package:nexus_mortis/game/visual/services/room_archetype_resolver.dart';
@@ -35,6 +36,7 @@ class VisualMapBuilder {
     ZoneTheme? theme,
     Set<String> logicalObjectIds = const {},
     Map<String, CellPosition> zoneNameCells = const {},
+    bool suppressEmptyRoomDecorations = false,
   }) {
     final rooms = <String, RoomVisualPlan>{};
     TileType? previousFloor;
@@ -74,6 +76,7 @@ class VisualMapBuilder {
         theme: theme,
         logicalObjectIds: logicalObjectIds,
         zoneNameCell: zoneNameCells[zone.id],
+        suppressEmptyRoomDecorations: suppressEmptyRoomDecorations,
         rng: rng,
       );
 
@@ -164,12 +167,16 @@ class VisualMapBuilder {
     required ZoneTheme? theme,
     required Set<String> logicalObjectIds,
     required CellPosition? zoneNameCell,
+    bool suppressEmptyRoomDecorations = false,
     required Random rng,
   }) {
     if (archetype.decorationDensity == DecorationDensity.none) return const [];
 
     final zoneCellCount = zone.cells.length;
     final logicalCount = zone.cells.where(blockedCells.contains).length;
+    if (suppressEmptyRoomDecorations && logicalCount == 0) {
+      return const [];
+    }
 
     // Celdas libres no ocupadas por objetos lógicos
     final freeCells = zone.cells.where((c) => !blockedCells.contains(c)).toList();
@@ -208,13 +215,14 @@ class VisualMapBuilder {
     final targetCount = min(maxAllowed, eligibleCells.length);
     if (targetCount <= 0) return const [];
 
-    // Obtener pool temático validado por ThemeItemCompatibility
+    // Obtener pool temático validado por ThemeItemCompatibility y libre de tipos lógicos canónicos
     final pool = ThemeItemCompatibility.getCompatibleDecorations(
       zoneName: zone.name ?? '',
       theme: theme,
       archetype: archetype,
     );
     final filteredPool = pool
+        .where((id) => FurnitureType.fromLogicalId(id) == null)
         .where((id) => !ThemeItemCompatibility.isAmbiguousWithLogicalObjects(id, logicalObjectIds))
         .where((id) => !ThemeItemCompatibility.isItemForbidden(
               id,

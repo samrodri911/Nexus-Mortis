@@ -24,8 +24,13 @@ class ProceduralCaseService {
   final CaseIdentityFactory identityFactory;
 
   /// Retorna todos los casos disponibles en la campaña continua.
-  Future<List<CaseData>> getAvailableCases() async {
-    await caseCampaignService.ensureBatchAvailable(progressionService.progress);
+  Future<List<CaseData>> getAvailableCases({
+    bool waitForBackgroundBatch = true,
+  }) async {
+    await caseCampaignService.ensureBatchAvailable(
+      progressionService.progress,
+      waitForBackgroundBatch: waitForBackgroundBatch,
+    );
     return await caseCampaignService.getAvailableCases();
   }
 

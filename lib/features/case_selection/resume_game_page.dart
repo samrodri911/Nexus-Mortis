@@ -14,7 +14,7 @@ import 'package:nexus_mortis/game/save_state/save_game_service.dart';
 import 'package:nexus_mortis/game/session/services/game_session_service.dart';
 
 /// Pantalla de reanudación del expediente abierto sobre la mesa de investigación.
-class ResumeGamePage extends StatelessWidget {
+class ResumeGamePage extends StatefulWidget {
   const ResumeGamePage({
     super.key,
     required this.saveState,
@@ -32,38 +32,102 @@ class ResumeGamePage extends StatelessWidget {
   final ProceduralCaseService proceduralCaseService;
   final GameSessionService sessionService;
 
-  Future<void> _onContinue(BuildContext context, CaseData caseData) async {
-    NexusAudioService.instance.playSfx(NexusSfx.paper);
-    await sessionService.resumeGame(saveState, caseData);
+  @override
+  State<ResumeGamePage> createState() => _ResumeGamePageState();
+}
 
-    if (!context.mounted) return;
+class _ResumeGamePageState extends State<ResumeGamePage> {
+  late Future<CaseData?> _caseFuture;
+  bool _handlingMissingCase = false;
+  bool _isNavigating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCase();
+  }
+
+  void _loadCase() {
+    _caseFuture = widget.proceduralCaseService.getCaseById(
+      widget.saveState.caseId,
+      metadata: widget.saveState.proceduralMetadata,
+    );
+  }
+
+  Future<void> _onContinue(BuildContext context, CaseData caseData) async {
+    if (_isNavigating) return;
+    _isNavigating = true;
+    try {
+      NexusAudioService.instance.playSfx(NexusSfx.paper);
+      await widget.sessionService.resumeGame(widget.saveState, caseData);
+
+      if (!context.mounted) return;
+      Navigator.of(context).pushReplacement(
+        buildNexusRoute(
+          HomePage(
+            sessionService: widget.sessionService,
+            economyService: widget.economyService,
+            proceduralCaseService: widget.proceduralCaseService,
+          ),
+        ),
+      );
+    } catch (e, st) {
+      _isNavigating = false;
+      debugPrint('[ResumeGamePage._onContinue] $e\n$st');
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo reanudar la partida. Inténtalo nuevamente.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onAbandon(BuildContext context) async {
+    if (_isNavigating) return;
+    _isNavigating = true;
+    try {
+      NexusAudioService.instance.playSfx(NexusSfx.select);
+      await widget.sessionService.abandonGame();
+      if (!context.mounted) return;
+
+      _navigateToArchive(context);
+    } catch (e, st) {
+      _isNavigating = false;
+      debugPrint('[ResumeGamePage._onAbandon] $e\n$st');
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo descartar el expediente guardado.'),
+        ),
+      );
+    }
+  }
+
+  void _navigateToArchive(BuildContext context) {
     Navigator.of(context).pushReplacement(
       buildNexusRoute(
-        HomePage(
-          sessionService: sessionService,
-          economyService: economyService,
-          proceduralCaseService: proceduralCaseService,
+        CaseSelectionPage(
+          progressionService: widget.progressionService,
+          saveGameService: widget.saveGameService,
+          economyService: widget.economyService,
+          proceduralCaseService: widget.proceduralCaseService,
+          sessionService: widget.sessionService,
         ),
       ),
     );
   }
 
-  Future<void> _onAbandon(BuildContext context) async {
-    NexusAudioService.instance.playSfx(NexusSfx.select);
-    await sessionService.abandonGame();
-    if (!context.mounted) return;
-
-    Navigator.of(context).pushReplacement(
-      buildNexusRoute(
-        CaseSelectionPage(
-          progressionService: progressionService,
-          saveGameService: saveGameService,
-          economyService: economyService,
-          proceduralCaseService: proceduralCaseService,
-          sessionService: sessionService,
-        ),
-      ),
-    );
+  Future<void> _recoverMissingCase() async {
+    if (_handlingMissingCase) return;
+    _handlingMissingCase = true;
+    try {
+      await widget.sessionService.abandonGame();
+    } catch (e, st) {
+      debugPrint('[ResumeGamePage._recoverMissingCase] $e\n$st');
+    }
+    if (!mounted) return;
+    _navigateToArchive(context);
   }
 
   String _formatTimeAgo(DateTime savedAt) {
@@ -77,10 +141,7 @@ class ResumeGamePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<CaseData?>(
-      future: Future.value(proceduralCaseService.getCaseById(
-        saveState.caseId,
-        metadata: saveState.proceduralMetadata,
-      )),
+      future: _caseFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
@@ -91,23 +152,86 @@ class ResumeGamePage extends StatelessWidget {
           );
         }
 
-        final caseData = snapshot.data;
-        if (caseData == null) {
-          sessionService.abandonGame();
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!context.mounted) return;
-            Navigator.of(context).pushReplacement(
-              buildNexusRoute(
-                CaseSelectionPage(
-                  progressionService: progressionService,
-                  saveGameService: saveGameService,
-                  economyService: economyService,
-                  proceduralCaseService: proceduralCaseService,
-                  sessionService: sessionService,
+        // Precaución crítica: un error de lectura nunca elimina ni descarta la partida guardada.
+        if (snapshot.hasError) {
+          debugPrint(
+            '[ResumeGamePage] Error cargando caso ${widget.saveState.caseId}: ${snapshot.error}',
+          );
+          return Scaffold(
+            backgroundColor: NexusColors.deskMahogany,
+            body: DeskAtmosphereBackground(
+              child: SafeArea(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: BrassCornerFrame(
+                        backgroundColor: NexusColors.deskWalnut,
+                        accentColor: NexusColors.waxBright,
+                        padding: const EdgeInsets.all(22),
+                        shadows: NexusTokens.shadowDossier,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 42,
+                              color: NexusColors.waxBright,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'No se pudo abrir el expediente',
+                              style: NexusTokens.displayMedium.copyWith(fontSize: 18),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Ocurrió un error al leer los datos del caso en curso. Tu partida guardada se ha conservado intacta.',
+                              style: NexusTokens.bodyPrimary,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 18),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: () => _navigateToArchive(context),
+                                    child: const Text('Volver al archivo'),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    onPressed: () {
+                                      setState(() {
+                                        _loadCase();
+                                      });
+                                    },
+                                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                                    label: const Text('Reintentar'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            );
-          });
+            ),
+          );
+        }
+
+        final caseData = snapshot.data;
+        if (caseData == null) {
+          if (!_handlingMissingCase) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _recoverMissingCase();
+            });
+          }
           return const Scaffold(backgroundColor: NexusColors.deskMahogany);
         }
 
@@ -115,7 +239,7 @@ class ResumeGamePage extends StatelessWidget {
           caseData.zoneTheme,
           titleHint: caseData.title,
         );
-        final timeAgo = _formatTimeAgo(saveState.savedAt);
+        final timeAgo = _formatTimeAgo(widget.saveState.savedAt);
 
         return Scaffold(
           backgroundColor: NexusColors.deskMahogany,

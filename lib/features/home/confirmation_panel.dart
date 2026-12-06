@@ -32,7 +32,53 @@ class ConfirmationPanel extends StatelessWidget {
       builder: (context, _, _) {
         final suspect = controller.selectedSuspect;
         if (suspect == null) {
-          return const SizedBox.shrink();
+          return Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(minHeight: 50),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: const BoxDecoration(
+              color: NexusColors.deskWalnut,
+              border: Border(
+                bottom: BorderSide(color: NexusColors.deskBorder, width: 1.0),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.touch_app_outlined,
+                  size: 16,
+                  color: NexusColors.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Sin sospechoso activo',
+                        style: NexusTokens.dossierTitle.copyWith(
+                          fontSize: 13,
+                          color: NexusColors.textParchment,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        'Selecciona un retrato arriba para anotar o sellar',
+                        style: NexusTokens.bodySecondary.copyWith(
+                          fontSize: 10.5,
+                          color: NexusColors.textMuted,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
         }
 
         final alreadyConfirmed = controller.isSuspectConfirmed(suspect.id);
@@ -49,6 +95,7 @@ class ConfirmationPanel extends StatelessWidget {
 
         return Container(
           width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 50),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: const BoxDecoration(
             color: NexusColors.deskWalnut,
@@ -150,34 +197,41 @@ class _SealActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = enabled ? NexusColors.textIvory : NexusColors.textDisabled;
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      child: AnimatedContainer(
-        duration: NexusTokens.animFast,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: enabled ? accent.withAlpha(42) : NexusColors.deskMahogany,
-          borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
-          border: Border.all(
-            color: enabled ? accent : NexusColors.deskBorder,
-            width: enabled ? 1.3 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: enabled ? accent : fg),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                color: fg,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.4,
-              ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+        child: AnimatedContainer(
+          duration: NexusTokens.animFast,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: enabled ? accent.withAlpha(42) : NexusColors.deskMahogany,
+            borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+            border: Border.all(
+              color: enabled ? accent : NexusColors.deskBorder,
+              width: enabled ? 1.3 : 1.0,
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: enabled ? accent : fg),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

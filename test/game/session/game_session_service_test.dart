@@ -7,15 +7,19 @@ import 'package:nexus_mortis/data/repositories/statistics_repository.dart';
 import 'package:nexus_mortis/game/achievements/models/achievement_progress.dart';
 import 'package:nexus_mortis/game/achievements/services/achievement_service.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
+import 'package:nexus_mortis/game/board/models/cell_annotation.dart';
+import 'package:nexus_mortis/game/board/models/tool_mode.dart';
 import 'package:nexus_mortis/game/progression/models/player_progress.dart';
 import 'package:nexus_mortis/game/progression/models/reward_data.dart';
 import 'package:nexus_mortis/game/progression/progression_service.dart';
+import 'package:nexus_mortis/game/puzzles/data/demo_case_001.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_origin.dart';
 import 'package:nexus_mortis/game/puzzles/models/puzzle_difficulty.dart';
 import 'package:nexus_mortis/game/puzzles/models/solution_data.dart';
 import 'package:nexus_mortis/game/results/services/star_calculator.dart';
 import 'package:nexus_mortis/game/save_state/models/active_game_state.dart';
+import 'package:nexus_mortis/game/save_state/models/cell_snapshot.dart';
 import 'package:nexus_mortis/game/save_state/save_game_service.dart';
 import 'package:nexus_mortis/game/session/models/game_session_status.dart';
 import 'package:nexus_mortis/game/session/services/game_session_service.dart';
@@ -343,6 +347,212 @@ void main() {
 
       expect(sessionService.currentSession?.status, GameSessionStatus.solved);
       verifyNever(() => mockActiveGameRepo.saveGame(any()));
+    });
+  });
+
+  group('GameSessionService - C.1 Regresiones de Pausa, Ciclo de Vida y Rejugada', () {
+    test('pauseGame actualiza activeState con métricas, pistas tachadas y tiempo acumulado', () async {
+      await sessionService.startNewGame(testCase);
+      sessionService.recordMistake();
+      sessionService.recordHintUsed();
+      sessionService.recordPurchasedHint('Juan estaba junto a la Mesa.');
+      sessionService.toggleReviewedClue('clue_1');
+
+      final mockController = MockBoardController();
+      when(() => mockController.exportGameState(any())).thenReturn(
+        ActiveGameState(
+          caseId: testCase.id,
+          cells: const [],
+          savedAt: DateTime.now(),
+        ),
+      );
+      sessionService.registerController(mockController);
+
+      await sessionService.pauseGame();
+
+      expect(sessionService.activeState, isNotNull);
+      expect(sessionService.activeState!.mistakes, 1);
+      expect(sessionService.activeState!.hintsUsed, 1);
+      expect(sessionService.activeState!.reviewedClueIds, ['clue_1']);
+      expect(
+        sessionService.activeState!.purchasedHints,
+        ['Juan estaba junto a la Mesa.'],
+      );
+    });
+
+    test('resumeFromBackground reactiva status playing y permite un segundo pauseGame con guardado', () async {
+      await sessionService.startNewGame(testCase);
+      final mockController = MockBoardController();
+      when(() => mockController.exportGameState(any())).thenReturn(
+        ActiveGameState(
+          caseId: testCase.id,
+          cells: const [],
+          savedAt: DateTime.now(),
+        ),
+      );
+      sessionService.registerController(mockController);
+
+      await sessionService.pauseGame();
+      expect(sessionService.currentSession?.status, GameSessionStatus.paused);
+
+      sessionService.resumeFromBackground();
+      expect(sessionService.currentSession?.status, GameSessionStatus.playing);
+
+      sessionService.recordMistake();
+      await sessionService.pauseGame();
+      verify(() => mockActiveGameRepo.saveGame(any())).called(2);
+      expect(sessionService.activeState?.mistakes, 1);
+    });
+
+    test('resumeGame restaura mistakes, hintsUsed, elapsedSeconds y reviewedClueIds (sin exploit 3★)', () async {
+      final savedState = ActiveGameState(
+        caseId: testCase.id,
+        cells: const [],
+        savedAt: DateTime(2026, 5, 1),
+        mistakes: 3,
+        hintsUsed: 2,
+        elapsedSeconds: 95,
+        reviewedClueIds: const ['clue_2'],
+        purchasedHints: const ['Pista guardada'],
+      );
+
+      await sessionService.resumeGame(savedState, testCase);
+
+      expect(sessionService.mistakes, 3);
+      expect(sessionService.hintsUsed, 2);
+      expect(sessionService.reviewedClueIds, {'clue_2'});
+      expect(sessionService.purchasedHints, ['Pista guardada']);
+      expect(sessionService.elapsedDuration.inSeconds, greaterThanOrEqualTo(95));
+
+      final res = await sessionService.completeGame();
+      expect(res.stars, 1);
+      expect(res.mistakes, 3);
+      expect(res.hintsUsed, 2);
+      expect(achievementService.isUnlocked('no_hints'), isFalse);
+    });
+
+    test('rejugar un caso mejorando de 1★ a 3★ acredita solo el diferencial sin duplicar puzzlesSolved', () async {
+      await sessionService.startNewGame(testCase);
+      sessionService.recordHintUsed();
+      sessionService.recordHintUsed(); // 1 estrella, 50 monedas en Easy
+      final firstResult = await sessionService.completeGame();
+      expect(firstResult.stars, 1);
+      expect(firstResult.coinsEarned, 50);
+      expect(progressionService.progress.coins, 550);
+      expect(progressionService.progress.totalStars, 1);
+
+      sessionService.clearSession();
+
+      // Rejugar logrando 3 estrellas (0 pistas, 0 errores -> 100 monedas brutas -> +50 delta)
+      await sessionService.startNewGame(testCase);
+      final replayResult = await sessionService.completeGame();
+      expect(replayResult.stars, 3);
+      expect(replayResult.coinsEarned, 50);
+      expect(progressionService.progress.coins, 600);
+      expect(progressionService.progress.totalStars, 3);
+      expect(progressionService.progress.completedCases[testCase.id]?.starsEarned, 3);
+      expect(statisticsService.statistics.puzzlesSolved, 1);
+      expect(statisticsService.statistics.totalStarsEarned, 3);
+    });
+
+    test('completar 10 casos distintos desbloquea veteran_detective y campaign_complete', () async {
+      for (int i = 1; i <= 10; i++) {
+        final c = CaseData(
+          id: 'case_${i.toString().padLeft(3, '0')}',
+          title: 'Caso $i',
+          description: '',
+          difficulty: PuzzleDifficulty.easy,
+          boardRows: 4,
+          boardColumns: 4,
+          suspects: const [],
+          victimId: 'victim',
+          killerId: 's1',
+          zones: const [],
+          placedObjects: const [],
+          clues: const [],
+          solution: const SolutionData(suspectPositions: {}),
+        );
+        await sessionService.startNewGame(c);
+        await sessionService.completeGame();
+        sessionService.clearSession();
+      }
+
+      expect(achievementService.isUnlocked('veteran_detective'), isTrue);
+      expect(achievementService.isUnlocked('campaign_complete'), isTrue);
+    });
+
+    test('saveProgressSnapshot y pauseGame registran lastStorageError ante error de escritura y conservan marcas reales del BoardController', () async {
+      final realBoard = BoardController.fromCase(demoCase001);
+      final freePos = <(int, int)>[];
+      for (int r = 0; r < realBoard.cells.length; r++) {
+        for (int c = 0; c < realBoard.cells[r].length; c++) {
+          if (!realBoard.cells[r][c].isBlocked) freePos.add((r, c));
+        }
+      }
+
+      realBoard.selectSuspect(realBoard.suspects[0]);
+      realBoard.setToolMode(ToolMode.candidate);
+      realBoard.toggleMark(freePos[0].$1, freePos[0].$2);
+      realBoard.setToolMode(ToolMode.eliminated);
+      realBoard.toggleMark(freePos[1].$1, freePos[1].$2);
+
+      await sessionService.startNewGame(demoCase001);
+      sessionService.registerController(realBoard);
+
+      // 1. Simular error de escritura en disco
+      when(() => mockActiveGameRepo.saveGame(any()))
+          .thenThrow(Exception('Disk full'));
+
+      await sessionService.saveProgressSnapshot();
+      expect(sessionService.lastStorageError.value, isNotNull);
+
+      // 2. Recuperar escritura y pausar -> limpia error y conserva estado
+      when(() => mockActiveGameRepo.saveGame(any())).thenAnswer((_) async {});
+      await sessionService.pauseGame();
+      expect(sessionService.lastStorageError.value, isNull);
+      expect(sessionService.activeState, isNotNull);
+
+      final restored = BoardController.fromSaveState(
+        demoCase001,
+        sessionService.activeState!,
+      );
+      expect(
+        restored.cells[freePos[0].$1][freePos[0].$2].candidateSuspectIds,
+        contains(realBoard.suspects[0].id),
+      );
+      expect(
+        restored.cells[freePos[1].$1][freePos[1].$2].annotation,
+        equals(CellAnnotation.eliminated),
+      );
+    });
+
+    test('loadGame retorna null sin partida guardada y BoardController.fromSaveState tolera celdas incompletas', () async {
+      when(() => mockActiveGameRepo.loadGame()).thenAnswer((_) async => null);
+
+      final loaded = await sessionService.saveGameService.loadGame();
+      expect(loaded, isNull);
+
+      final malformedSave = ActiveGameState(
+        caseId: testCase.id,
+        cells: const [
+          CellSnapshot(
+            row: 0,
+            col: 0,
+            candidateIds: ['nonexistent_suspect'],
+            confirmedSuspectId: 'nonexistent_suspect',
+            eliminated: true,
+            autoEliminationSources: [],
+          ),
+        ],
+        selectedSuspectId: 'nonexistent_suspect',
+        activeToolName: 'unknown_tool',
+        savedAt: DateTime(2026, 6, 1),
+      );
+
+      final restored = BoardController.fromSaveState(testCase, malformedSave);
+      expect(restored.cells.length, equals(testCase.boardRows));
+      expect(restored.selectedSuspect, isNull);
+      expect(restored.activeTool, equals(ToolMode.candidate));
     });
   });
 }

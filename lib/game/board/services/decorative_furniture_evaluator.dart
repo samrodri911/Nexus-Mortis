@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:nexus_mortis/game/puzzles/models/cell_position.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_data.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_theme.dart';
+import 'package:nexus_mortis/game/visual/models/furniture_type.dart';
 import 'package:nexus_mortis/game/visual/services/theme_item_compatibility.dart';
 
 /// Representación puramente visual de un elemento de mobiliario decorativo.
@@ -56,6 +57,7 @@ class DecorativeFurnitureEvaluator {
     ZoneTheme? theme,
     required double cellWidth,
     required double cellHeight,
+    bool suppressEmptyRoomDecorations = false,
   }) {
     final result = <DecorativeFurnitureItem>[];
 
@@ -70,6 +72,9 @@ class DecorativeFurnitureEvaluator {
     for (final zone in zones) {
       // 1. Contar objetos lógicos ya presentes en la habitación
       final logicalObjectsInZone = zone.cells.where(blockedCells.contains).length;
+      if (suppressEmptyRoomDecorations && logicalObjectsInZone == 0) {
+        continue;
+      }
       if (logicalObjectsInZone >= 2) {
         // La habitación ya cuenta con suficiente densidad de mobiliario
         continue;
@@ -207,11 +212,14 @@ class DecorativeFurnitureEvaluator {
     final candidates = ThemeItemCompatibility.getCompatibleDecorations(
       zoneName: zoneName,
       theme: theme,
-    ).where((id) => !ThemeItemCompatibility.isItemForbidden(
-          id,
-          zoneName: zoneName,
-          theme: theme,
-        )).toList();
+    )
+        .where((id) => FurnitureType.fromLogicalId(id) == null)
+        .where((id) => !ThemeItemCompatibility.isItemForbidden(
+              id,
+              zoneName: zoneName,
+              theme: theme,
+            ))
+        .toList();
 
     if (candidates.isEmpty) return const [];
 

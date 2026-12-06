@@ -15,16 +15,19 @@ class HintEconomyService {
     required this.hintService,
     this.costs = HintCost.defaults,
     this.onHintPurchased,
+    this.onHintMessagePurchased,
   });
 
   final ProgressionService progressionService;
   final HintService hintService;
   final HintCost costs;
   VoidCallback? onHintPurchased;
+  ValueChanged<String>? onHintMessagePurchased;
 
   /// Intenta comprar una pista.
   /// Si no hay fondos suficientes, retorna null.
-  /// Si hay fondos, descuenta las monedas, invoca [onHintPurchased] y retorna la pista generada.
+  /// Si la pista es accionable, descuenta las monedas, invoca [onHintPurchased] y retorna la pista generada.
+  /// Si el tablero ya no tiene nada accionable por deducir, no cobra monedas.
   HintResult? buyHint(
     HintType type,
     CaseData caseData,
@@ -32,10 +35,24 @@ class HintEconomyService {
     ValidationService validationService,
   ) {
     final cost = _getCost(type);
+    if (progressionService.progress.coins < cost) {
+      return null;
+    }
+
+    final hint = hintService.generateHint(
+      type,
+      caseData,
+      state,
+      validationService,
+    );
+
+    if (!hint.isActionable) {
+      return hint;
+    }
 
     if (progressionService.spendCoins(cost)) {
-      final hint = hintService.generateHint(type, caseData, state, validationService);
       onHintPurchased?.call();
+      onHintMessagePurchased?.call(hint.message);
       return hint;
     }
 

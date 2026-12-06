@@ -11,8 +11,12 @@ class PuzzleQualityEvaluator {
   /// Retorna un puntaje de calidad (0 a 100).
   /// Si el puzzle no puede ser resuelto humanamente con determinación exacta (candidateCount == 1),
   /// o si depende de adivinación / branching, el puntaje es 0 (Rechazo absoluto).
-  int evaluate(CaseData caseData, List<SpatialClueData> clues) {
-    final result = _simulator.simulate(caseData, clues);
+  int evaluate(
+    CaseData caseData,
+    List<SpatialClueData> clues, {
+    HumanDeductionReplayResult? simResult,
+  }) {
+    final result = simResult ?? _simulator.simulate(caseData, clues);
 
     // Criterio de rechazo estricto: cero grados de libertad para todos los personajes y la víctima
     if (!result.solved ||
@@ -63,8 +67,12 @@ class PuzzleQualityEvaluator {
   }
 
   /// Determina si el caso cumple los estándares de calidad para ser entregado al jugador.
-  bool isAcceptable(CaseData caseData, List<SpatialClueData> clues) {
-    final result = _simulator.simulate(caseData, clues);
+  bool isAcceptable(
+    CaseData caseData,
+    List<SpatialClueData> clues, {
+    HumanDeductionReplayResult? simResult,
+  }) {
+    final result = simResult ?? _simulator.simulate(caseData, clues);
     if (!result.solved ||
         result.stuck ||
         result.requiresGuessing ||
@@ -73,7 +81,7 @@ class PuzzleQualityEvaluator {
       return false;
     }
 
-    final score = evaluate(caseData, clues);
+    final score = evaluate(caseData, clues, simResult: result);
     final threshold = _getThreshold(caseData.difficulty);
     return score >= threshold;
   }

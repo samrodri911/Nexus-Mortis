@@ -1,4 +1,6 @@
 import 'package:flame/components.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show SystemMouseCursors;
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/game/board/components/cell_component.dart';
 import 'package:nexus_mortis/game/board/components/desk_backdrop_component.dart';
@@ -48,6 +50,14 @@ class BoardComponent extends Component {
   late BoardLayoutMetrics _metrics;
   late ZoneGeometryResult _geometry;
   String? _pendingHighlightedZoneId;
+  CellComponent? _hoveredCell;
+
+  @visibleForTesting
+  CellComponent? cellComponentAt(int row, int col) {
+    if (row < 0 || row >= _cellComponents.length) return null;
+    if (col < 0 || col >= _cellComponents[row].length) return null;
+    return _cellComponents[row][col];
+  }
 
   @override
   Future<void> onLoad() async {
@@ -93,6 +103,7 @@ class BoardComponent extends Component {
       theme: controller.zoneTheme,
       logicalObjectIds: logicalObjectIds,
       zoneNameCells: zoneNameCells,
+      suppressEmptyRoomDecorations: controller.hasObjectPresenceRule,
     );
 
     // 0. Capa -10: Mesa de detective y hoja de plano vellum con orientación cardinal
@@ -153,6 +164,7 @@ class BoardComponent extends Component {
             NexusAudioService.instance.playSfx(NexusSfx.select);
             onObjectInspected?.call(objId, label);
           },
+          onHoverChanged: _handleCellHoverChanged,
           position: _metrics.getCellPosition(r, c),
           size: Vector2(_metrics.tileSize, _metrics.tileSize),
         );
@@ -161,6 +173,35 @@ class BoardComponent extends Component {
       }
       _cellComponents.add(rowList);
     }
+  }
+
+  void _handleCellHoverChanged(CellComponent cell, bool isHovered) {
+    if (isHovered) {
+      if (_hoveredCell != null && _hoveredCell != cell) {
+        _hoveredCell!.clearHover();
+      }
+      _hoveredCell = cell;
+      findGame()?.mouseCursor = SystemMouseCursors.click;
+      return;
+    }
+
+    if (_hoveredCell == cell) {
+      _hoveredCell = null;
+      findGame()?.mouseCursor = SystemMouseCursors.basic;
+    }
+  }
+
+  /// Limpia el hover activo y restaura el cursor por defecto al salir del tablero.
+  void clearHoverState() {
+    _hoveredCell?.clearHover();
+    _hoveredCell = null;
+    findGame()?.mouseCursor = SystemMouseCursors.basic;
+  }
+
+  @override
+  void onRemove() {
+    clearHoverState();
+    super.onRemove();
   }
 
   /// Resalta en el plano la habitación seleccionada desde la leyenda.

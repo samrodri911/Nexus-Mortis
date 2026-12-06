@@ -25,7 +25,7 @@ class _TutorialPageState extends State<TutorialPage> {
       summary:
           'Cada escena del crimen es un plano visto desde arriba dividido en habitaciones delimitadas por muros continuos.',
       bullets: [
-        'Exactamente UNA persona ocupa cada fila y cada columna del plano (regla fundamental de deducción).',
+        'Como máximo una persona ocupa cada fila y cada columna del plano (regla fundamental de deducción).',
         'Los muebles fijos (camas, escritorios, libreros, fuentes) bloquean su celda y sirven como puntos de referencia.',
         'Los márgenes del plano indican los puntos cardinales: Norte (arriba), Sur (abajo), Oeste (izquierda) y Este (derecha).',
       ],
@@ -38,9 +38,9 @@ class _TutorialPageState extends State<TutorialPage> {
       summary:
           'Cada sospechoso posee una tarjeta de declaración verificada. Analiza sus relaciones espaciales con rigor:',
       bullets: [
-        '«Al lado de X»: Celda adyacente ortogonalmente (arriba, abajo, izquierda o derecha) sin importar muros.',
-        '«En la misma habitación»: Dentro del mismo perímetro de muros continuos.',
-        '«Al norte / sur / este / oeste de X»: En la dirección indicada respecto al objeto o persona mencionada.',
+        '«Junto a X»: Celda adyacente ortogonalmente (arriba, abajo, izquierda o derecha) o «En diagonal junto a X».',
+        '«Al norte / sur / este / oeste de X»: En esa dirección pero compartiendo la misma columna o fila exacta.',
+        '«En una fila más al norte / columna más al este que X»: En cualquier celda de ese semiplano del tablero.',
       ],
     ),
     _ManualChapter(

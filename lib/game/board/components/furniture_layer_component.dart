@@ -10,7 +10,6 @@ import 'package:nexus_mortis/game/board/services/zone_geometry_builder.dart';
 import 'package:nexus_mortis/game/puzzles/models/cell_position.dart';
 import 'package:nexus_mortis/game/visual/models/visual_map_plan.dart';
 import 'package:nexus_mortis/game/visual/services/atlas_manager.dart';
-import 'package:nexus_mortis/game/visual/services/atlas_registry.dart';
 import 'package:nexus_mortis/game/visual/services/decoration_catalog.dart';
 import 'package:nexus_mortis/game/visual/services/furniture_catalog.dart';
 import 'package:nexus_mortis/game/visual/utils/sprite_layout_helper.dart';
@@ -56,17 +55,6 @@ class FurnitureLayerComponent extends PositionComponent {
   Future<void> onLoad() async {
     await super.onLoad();
     _rebuildCache(size);
-
-    // Asegurar que todos los atlas con regiones registradas estén precargados
-    // y regenerar la caché gráfica si se cargaron nuevos atlas.
-    try {
-      await AtlasRegistry.instance.preloadAll(AtlasManager.instance);
-      if (AtlasManager.instance.loadedAtlasIds.length != _lastLoadedAtlasCount) {
-        _rebuildCache(size);
-      }
-    } catch (_) {
-      // Fallback garantizado: ArchitecturalFurnitureRenderer se mantiene activo.
-    }
   }
 
   /// Invalida y regenera inmediatamente la caché gráfica de mobiliario.
@@ -158,6 +146,7 @@ class FurnitureLayerComponent extends PositionComponent {
         theme: controller.zoneTheme,
         cellWidth: metrics.tileSize,
         cellHeight: metrics.tileSize,
+        suppressEmptyRoomDecorations: controller.hasObjectPresenceRule,
       );
 
       for (final item in decorativeItems) {
@@ -301,7 +290,7 @@ class FurnitureLayerComponent extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    if (_lastLoadedAtlasCount != AtlasManager.instance.loadedAtlasIds.length) {
+    if (_lastLoadedAtlasCount != AtlasManager.instance.loadedAtlasCount) {
       _rebuildCache(size);
     }
     if (_cachedPicture != null) {

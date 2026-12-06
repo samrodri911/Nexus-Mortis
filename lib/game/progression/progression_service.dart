@@ -20,6 +20,7 @@ class ProgressionService {
 
   final ProgressRepository _repository;
   late final ValueNotifier<PlayerProgress> progressNotifier;
+  Future<void> _persistChain = Future<void>.value();
 
   PlayerProgress get progress => progressNotifier.value;
 
@@ -64,17 +65,39 @@ class ProgressionService {
     return null;
   }
 
-  /// Marca un caso como completado y otorga recompensas.
+  /// Marca un caso como completado y otorga recompensas de forma diferencial.
   ///
-  /// Es idempotente: si el caso ya estaba completado, no duplica
-  /// las recompensas de monedas ni estrellas.
-  Future<void> completeCase(String caseId, RewardData reward) async {
-    if (isCaseCompleted(caseId)) {
-      // Ya fue completado antes, no otorgamos recompensas de nuevo.
-      return;
+  /// - En la primera resolución otorga todas las monedas y estrellas.
+  /// - Al rejugar un caso ya resuelto, únicamente acredita el diferencial positivo
+  ///   si el jugador mejora su récord de estrellas.
+  Future<RewardData> completeCase(
+    String caseId,
+    RewardData reward, {
+    int? previousBestCoins,
+  }) async {
+    final existing = progress.completedCases[caseId];
+    if (existing != null) {
+      if (reward.stars <= existing.starsEarned) {
+        return const RewardData(coins: 0, stars: 0);
+      }
+
+      final deltaStars = reward.stars - existing.starsEarned;
+      final prevCoins = previousBestCoins ?? 0;
+      final deltaCoins = previousBestCoins != null
+          ? (reward.coins > prevCoins ? reward.coins - prevCoins : 0)
+          : ((reward.coins * deltaStars) / (reward.stars > 0 ? reward.stars : 1))
+              .round();
+
+      progressNotifier.value = progress.copyWithCompletion(
+        caseId: caseId,
+        earnedCoins: deltaCoins,
+        earnedStars: reward.stars,
+      );
+
+      await _persist();
+      return RewardData(coins: deltaCoins, stars: deltaStars);
     }
 
-    // Generar un nuevo estado inmutable y actualizar el notifier.
     progressNotifier.value = progress.copyWithCompletion(
       caseId: caseId,
       earnedCoins: reward.coins,
@@ -82,13 +105,14 @@ class ProgressionService {
     );
 
     await _persist();
+    return reward;
   }
 
   /// Gasta monedas, retorna false si no hay fondos suficientes.
   bool spendCoins(int amount) {
     if (progress.coins < amount) return false;
     progressNotifier.value = progress.copyWithSpend(amount);
-    _persist(); // No hacemos await para no bloquear la UI innecesariamente
+    _persist();
     return true;
   }
 
@@ -98,8 +122,11 @@ class ProgressionService {
     _persist();
   }
 
-  /// Guarda el progreso actual en el repositorio subyacente.
-  Future<void> _persist() async {
-    await _repository.saveProgress(progressNotifier.value);
+  /// Guarda el progreso actual de forma secuencial en el repositorio subyacente.
+  Future<void> _persist() {
+    _persistChain = _persistChain.then((_) async {
+      await _repository.saveProgress(progressNotifier.value);
+    });
+    return _persistChain;
   }
 }

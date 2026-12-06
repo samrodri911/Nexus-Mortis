@@ -191,6 +191,14 @@ class HumanDeductionReplay {
       objectMap[po.object.id] = po.position;
     }
 
+    final zonesWithObjects = <String>{};
+    for (final po in data.placedObjects) {
+      final zId = zoneMap[po.position];
+      if (zId != null) {
+        zonesWithObjects.add(zId);
+      }
+    }
+
     // =========================================================================
     // 0. PRE-CÁLCULO DE DOMINIOS INTRÍNSECOS AISLADOS Y ESTRATEGIAS GENUINAS
     // =========================================================================
@@ -617,7 +625,6 @@ class HumanDeductionReplay {
       // =========================================================================
       // 5. EVALUACIÓN DE REGLAS GLOBALES DEL ESCENARIO (BoardRuleData)
       // =========================================================================
-      final zonesWithObjects = data.placedObjects.map((po) => zoneMap[po.position]).where((z) => z != null).toSet();
 
       for (final rule in data.globalRules) {
         switch (rule.type) {

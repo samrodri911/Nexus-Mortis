@@ -5,6 +5,7 @@ import 'package:nexus_mortis/game/difficulty/models/reasoning_strategy.dart';
 import 'package:nexus_mortis/game/generator/services/puzzle_structure_signature.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/puzzles/validation/human_deduction_replay.dart';
+import 'package:nexus_mortis/game/solver/models/solver_result.dart';
 import 'package:nexus_mortis/game/solver/puzzle_solver.dart';
 
 /// Analiza un [CaseData] y determina su puntuación continua y nivel de dificultad objetivo
@@ -22,8 +23,12 @@ class DifficultyAnalyzer {
 
   /// Ejecuta el análisis sobre [caseData], calculando su [difficultyScore] continuo (15..100),
   /// sus métricas causales y derivando el [DifficultyLevel] correspondiente.
-  DifficultyAnalysis analyze(CaseData caseData, {HumanDeductionReplayResult? simResult}) {
-    final result = solver.solve(caseData, maxSolutions: 2);
+  DifficultyAnalysis analyze(
+    CaseData caseData, {
+    HumanDeductionReplayResult? simResult,
+    SolverResult? solverResult,
+  }) {
+    final result = solverResult ?? solver.solve(caseData, maxSolutions: 2);
 
     if (result.isImpossible) {
       throw StateError('El puzzle es imposible (0 soluciones).');
@@ -64,17 +69,19 @@ class DifficultyAnalyzer {
     final effectiveSim = simResult ?? simulator.simulate(caseData, caseData.clues);
     final directRatio = _computeDirectClueRatio(caseData, effectiveSim);
 
-    // 1. Complejidad Estructural Moderada (máx ~18 puntos)
+    // 1. Complejidad Estructural Moderada (máx ~20 puntos)
     final totalCells = caseData.boardRows * caseData.boardColumns;
     final boardScore = ((totalCells - 16) * 0.35).clamp(0.0, 7.0);
-    final suspectScore = ((caseData.suspects.length - 3) * 2.5).clamp(0.0, 7.5);
+    final suspectScore = ((caseData.suspects.length - 3) * 2.5).clamp(0.0, 9.0);
     final objectScore = ((caseData.placedObjects.length - 2) * 1.2).clamp(0.0, 3.6);
     final zoneScore = ((caseData.zones.length - 3) * 0.6).clamp(0.0, 1.8);
     final structuralScore = boardScore + suspectScore + objectScore + zoneScore;
 
-    // 2. Complejidad Causal y de Cadena Deductiva (máx ~12 puntos)
-    final suspectChainBonus = ((effectiveSim.suspectCausalChainDepth - 1) * 2.0).clamp(0.0, 6.0);
-    final dependentBonus = (effectiveSim.dependentSuspectCount * 1.5).clamp(0.0, 6.0);
+    // 2. Complejidad Causal y de Cadena Deductiva (máx ~18 puntos)
+    final suspectChainBonus =
+        ((effectiveSim.suspectCausalChainDepth - 1) * 2.5).clamp(0.0, 9.0);
+    final dependentBonus =
+        (effectiveSim.dependentSuspectCount * 1.75).clamp(0.0, 9.0);
     final chainScore = suspectChainBonus + dependentBonus;
 
     // 3. Diversidad de Estrategias Genuinas Requeridas (máx ~10 puntos)
@@ -138,7 +145,7 @@ class DifficultyAnalyzer {
         }
       }
     }
-    final normalizedClueScore = clueScore.clamp(0.0, 14.0);
+    final normalizedClueScore = clueScore.clamp(0.0, 17.0);
 
     // 5. Dificultad de Clausura de Víctima y Meta-Reglas Globales (máx ~7.5 puntos)
     double victimClosureScore = 0;
@@ -176,7 +183,7 @@ class DifficultyAnalyzer {
         domainReductionEffort += 0.4;
       }
     }
-    final normalizedDomainScore = domainReductionEffort.clamp(0.0, 5.0);
+    final normalizedDomainScore = domainReductionEffort.clamp(0.0, 6.5);
 
     const baseScore = 9.0;
     final rawTotal = baseScore +
@@ -218,7 +225,8 @@ class DifficultyAnalyzer {
     return directPinpoints / suspectClues.length;
   }
 
-  DifficultyLevel _calculateLevelFromScore(int score) {
+  /// Fuente única de verdad para clasificar un score continuo en [DifficultyLevel].
+  static DifficultyLevel levelForScore(int score) {
     if (score <= 36) {
       return DifficultyLevel.easy;
     } else if (score <= 57) {
@@ -229,4 +237,6 @@ class DifficultyAnalyzer {
       return DifficultyLevel.expert;
     }
   }
+
+  DifficultyLevel _calculateLevelFromScore(int score) => levelForScore(score);
 }

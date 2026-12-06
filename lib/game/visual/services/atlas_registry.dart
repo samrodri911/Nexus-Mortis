@@ -97,6 +97,10 @@ class AtlasRegistry {
   /// que el juego inicie con fallback vectorial inmediato.
   Future<void> preloadAll(AtlasManager manager) async {
     for (final definition in _definitions.values) {
+      if (definition.id == 'furniture_laboratory' ||
+          definition.id == 'furniture_lounge') {
+        continue;
+      }
       if (definition.regions.isEmpty &&
           definition.id != FurnitureCatalog.kitchenAtlasId) {
         continue;

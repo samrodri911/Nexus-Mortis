@@ -4,6 +4,7 @@ import 'package:nexus_mortis/game/clues/models/suspect_data.dart';
 import 'package:nexus_mortis/game/difficulty/difficulty_analyzer.dart';
 import 'package:nexus_mortis/game/difficulty/models/difficulty_analysis.dart';
 import 'package:nexus_mortis/game/difficulty/models/difficulty_level.dart';
+import 'package:nexus_mortis/game/generator/models/case_generation_exception.dart';
 import 'package:nexus_mortis/game/generator/models/generation_result.dart';
 import 'package:nexus_mortis/game/generator/models/generation_statistics.dart';
 import 'package:nexus_mortis/game/generator/models/generator_config.dart';
@@ -39,12 +40,85 @@ class PuzzleGenerator {
   final MysteryGenerator mysteryGenerator;
 
   GenerationResult? generate(GeneratorConfig config) {
+    return _generateInternal(config).result;
+  }
+
+  /// Genera un puzzle válido o lanza una [CaseGenerationException] clasificada
+  /// indicando la causa real del fallo cuando no se logra cumplir [config].
+  GenerationResult generateOrThrow(GeneratorConfig config) {
+    final outcome = _generateInternal(config);
+    if (outcome.result != null) {
+      return outcome.result!;
+    }
+    throw outcome.error!;
+  }
+
+  ({GenerationResult? result, CaseGenerationException? error}) _generateInternal(
+    GeneratorConfig config,
+  ) {
     final stopwatch = Stopwatch()..start();
 
-    if (config.suspectCount + config.objectCount > config.rows * config.columns) {
-      return null;
+    if (config.rows <= 0 || config.columns <= 0) {
+      return (
+        result: null,
+        error: CaseGenerationException(
+          reason: CaseGenerationFailureReason.invalidConfiguration,
+          message:
+              'Dimensiones de tablero inválidas (${config.rows}x${config.columns}).',
+        ),
+      );
     }
-    if (config.suspectCount < 2) return null;
+    if (config.suspectCount < 2) {
+      return (
+        result: null,
+        error: CaseGenerationException(
+          reason: CaseGenerationFailureReason.invalidConfiguration,
+          message:
+              'Se requieren al menos 2 sospechosos (recibido: ${config.suspectCount}).',
+        ),
+      );
+    }
+    if (config.suspectCount > config.rows || config.suspectCount > config.columns) {
+      return (
+        result: null,
+        error: CaseGenerationException(
+          reason: CaseGenerationFailureReason.invalidConfiguration,
+          message:
+              'suspectCount (${config.suspectCount}) excede las dimensiones Murdoku (${config.rows}x${config.columns}).',
+        ),
+      );
+    }
+    if (config.suspectCount + config.objectCount > config.rows * config.columns) {
+      return (
+        result: null,
+        error: CaseGenerationException(
+          reason: CaseGenerationFailureReason.invalidConfiguration,
+          message:
+              'La suma de sospechosos y objetos (${config.suspectCount + config.objectCount}) excede las celdas (${config.rows * config.columns}).',
+        ),
+      );
+    }
+    if (config.maxAttempts <= 0) {
+      return (
+        result: null,
+        error: CaseGenerationException(
+          reason: CaseGenerationFailureReason.invalidConfiguration,
+          message: 'maxAttempts debe ser mayor que 0 (recibido: ${config.maxAttempts}).',
+        ),
+      );
+    }
+    if (config.minDifficultyScore != null &&
+        config.maxDifficultyScore != null &&
+        config.minDifficultyScore! > config.maxDifficultyScore!) {
+      return (
+        result: null,
+        error: CaseGenerationException(
+          reason: CaseGenerationFailureReason.invalidConfiguration,
+          message:
+              'Rango de dificultad invertido: min (${config.minDifficultyScore}) > max (${config.maxDifficultyScore}).',
+        ),
+      );
+    }
 
     final rand = config.randomSeed != null ? Random(config.randomSeed) : Random();
 
@@ -84,8 +158,11 @@ class PuzzleGenerator {
       final rawZones = ZoneGenerator.generateZones(config.rows, config.columns, targetZones, rand);
 
       // Generar contexto y nombres temáticos
+      final mysterySeed = (config.randomSeed != null && attempt == 0)
+          ? config.randomSeed!
+          : rand.nextInt(0x7FFFFFFF);
       final mystery = mysteryGenerator.generate(
-        config.randomSeed ?? (attempt * 31 + 7),
+        mysterySeed,
         rawZones.length,
       );
 
@@ -158,23 +235,33 @@ class PuzzleGenerator {
         globalRules: chainResult.globalRules,
       );
 
+      // Ejecutar simulación deductiva una sola vez y reutilizarla en evaluación, análisis y calibración
+      final simResult = simulator.simulate(tempCase, chainResult.clues);
+
       // Validar calidad deductiva y cero grados de libertad
-      if (!evaluator.isAcceptable(tempCase, chainResult.clues)) {
+      if (!evaluator.isAcceptable(
+        tempCase,
+        chainResult.clues,
+        simResult: simResult,
+      )) {
         rejectionCounts['quality_rejected'] = (rejectionCounts['quality_rejected'] ?? 0) + 1;
         continue;
       }
 
-      // Validar unicidad matemática con el solver
-      final nodes = uniquenessValidator.validate(tempCase);
+      // Validar unicidad matemática con el solver una sola vez
+      final solverResult = uniquenessValidator.validateResult(tempCase);
       solverCalls++;
-      if (nodes == -1) {
+      if (solverResult == null) {
         rejectionCounts['non_unique'] = (rejectionCounts['non_unique'] ?? 0) + 1;
         continue;
       }
-      visitedNodes += nodes;
+      visitedNodes += solverResult.visitedNodes;
 
-      final simResult = simulator.simulate(tempCase, tempCase.clues);
-      final realAnalysis = _analyzer.analyze(tempCase, simResult: simResult);
+      final realAnalysis = _analyzer.analyze(
+        tempCase,
+        simResult: simResult,
+        solverResult: solverResult,
+      );
 
       // Clasificación honesta: siempre etiquetar el caso según su dificultad real medida.
       tempCase = tempCase.copyWith(
@@ -188,6 +275,7 @@ class PuzzleGenerator {
         minScore: config.minDifficultyScore,
         maxScore: config.maxDifficultyScore,
         simResult: simResult,
+        solverResult: solverResult,
       );
 
       if (calibratedAnalysis == null) {
@@ -257,42 +345,61 @@ class PuzzleGenerator {
 
       stopwatch.stop();
 
-      return GenerationResult(
-        caseData: tempCase,
-        analysis: calibratedAnalysis,
-        isFallback: false,
-        statistics: GenerationStatistics(
-          attemptsUsed: attempt + 1,
-          generationDurationMs: stopwatch.elapsedMilliseconds,
-          solverCalls: solverCalls,
-          visitedNodes: visitedNodes,
-          generatedClues: tempCase.clues.length,
-          remainingClues: tempCase.clues.length,
-          rejectionCounts: Map.unmodifiable(rejectionCounts),
+      return (
+        result: GenerationResult(
+          caseData: tempCase,
+          analysis: calibratedAnalysis,
+          isFallback: false,
+          statistics: GenerationStatistics(
+            attemptsUsed: attempt + 1,
+            generationDurationMs: stopwatch.elapsedMilliseconds,
+            solverCalls: solverCalls,
+            visitedNodes: visitedNodes,
+            generatedClues: tempCase.clues.length,
+            remainingClues: tempCase.clues.length,
+            rejectionCounts: Map.unmodifiable(rejectionCounts),
+          ),
         ),
+        error: null,
       );
     }
 
     if (config.allowFallback && bestFallback != null) {
       stopwatch.stop();
-      return GenerationResult(
-        caseData: bestFallback.caseData,
-        analysis: bestFallback.analysis,
-        isFallback: true,
-        fallbackReason: bestFallback.reason,
-        statistics: GenerationStatistics(
-          attemptsUsed: config.maxAttempts,
-          generationDurationMs: stopwatch.elapsedMilliseconds,
-          solverCalls: solverCalls,
-          visitedNodes: visitedNodes,
-          generatedClues: bestFallback.caseData.clues.length,
-          remainingClues: bestFallback.caseData.clues.length,
-          rejectionCounts: Map.unmodifiable(rejectionCounts),
+      return (
+        result: GenerationResult(
+          caseData: bestFallback.caseData,
+          analysis: bestFallback.analysis,
+          isFallback: true,
+          fallbackReason: bestFallback.reason,
+          statistics: GenerationStatistics(
+            attemptsUsed: config.maxAttempts,
+            generationDurationMs: stopwatch.elapsedMilliseconds,
+            solverCalls: solverCalls,
+            visitedNodes: visitedNodes,
+            generatedClues: bestFallback.caseData.clues.length,
+            remainingClues: bestFallback.caseData.clues.length,
+            rejectionCounts: Map.unmodifiable(rejectionCounts),
+          ),
         ),
+        error: null,
       );
     }
 
-    return null;
+    stopwatch.stop();
+    final immutableRejections = Map<String, int>.unmodifiable(rejectionCounts);
+    return (
+      result: null,
+      error: CaseGenerationException(
+        reason: CaseGenerationException.classifyFromRejections(
+          immutableRejections,
+        ),
+        message:
+            'No se pudo generar un caso válido dentro del rango configurado tras ${config.maxAttempts} intentos.',
+        attemptsUsed: config.maxAttempts,
+        rejectionCounts: immutableRejections,
+      ),
+    );
   }
 
   PuzzleDifficulty _mapDifficulty(DifficultyLevel level) {

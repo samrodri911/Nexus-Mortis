@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexus_mortis/data/local/storage_exception.dart';
 import 'package:nexus_mortis/data/repositories/achievement_repository.dart';
 import 'package:nexus_mortis/data/repositories/active_game_repository.dart';
 import 'package:nexus_mortis/data/repositories/progress_repository.dart';
@@ -270,7 +271,153 @@ void main() {
 
       expect(find.text('Tienes una investigación en curso'), findsOneWidget);
       expect(find.text('CONTINUAR'), findsOneWidget);
+
+      // Verificar que pulsar CONTINUAR realmente navega fuera del softlock
+      await tester.tap(find.text('CONTINUAR'));
+      await tester.pumpAndSettle();
+      expect(find.text('EXPEDIENTES DE INVESTIGACIÓN'), findsNothing);
     });
   });
+
+  group('CaseSelectionPage — Estados de error y archivo vacío', () {
+    testWidgets(
+      'muestra error recuperable sin exponer detalle crudo y recupera con Reintentar',
+      (tester) async {
+        final progressRepo = _FakeProgressRepo();
+        final progressionService = ProgressionService(
+          progressRepo,
+          initialProgress: PlayerProgress.empty(),
+        );
+        final saveGameService = SaveGameService(_FakeActiveGameRepo());
+        final economyService = HintEconomyService(
+          progressionService: progressionService,
+          hintService: HintService(
+            clueEvaluator: const ClueEvaluator(SpatialClueEvaluator()),
+          ),
+        );
+        final sessionService = GameSessionService(
+          progressionService: progressionService,
+          saveGameService: saveGameService,
+          statisticsService: StatisticsService(_FakeStatsRepo()),
+          achievementService: AchievementService(_FakeAchRepo()),
+        );
+
+        final campaignService = CaseCampaignService(
+          campaignCaseRepository: InMemoryCampaignCaseRepository(),
+        );
+        await campaignService.ensureBatchAvailable(progressionService.progress);
+        final stubService = _StubProceduralCaseService(
+          progressionService: progressionService,
+          caseCampaignService: campaignService,
+          failCount: 1,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CaseSelectionPage(
+              progressionService: progressionService,
+              saveGameService: saveGameService,
+              economyService: economyService,
+              proceduralCaseService: stubService,
+              sessionService: sessionService,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('No se pudieron cargar los expedientes'), findsOneWidget);
+        expect(find.text('Reintentar'), findsOneWidget);
+        expect(find.textContaining('SECRET_INTERNAL_CAUSE'), findsNothing);
+        expect(find.text('Archivo sin expedientes disponibles'), findsNothing);
+
+        await tester.tap(find.text('Reintentar'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Expediente #01'), findsOneWidget);
+        expect(find.text('No se pudieron cargar los expedientes'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'muestra estado de archivo vacío diferenciado cuando no hay expedientes',
+      (tester) async {
+        final progressRepo = _FakeProgressRepo();
+        final progressionService = ProgressionService(
+          progressRepo,
+          initialProgress: PlayerProgress.empty(),
+        );
+        final saveGameService = SaveGameService(_FakeActiveGameRepo());
+        final economyService = HintEconomyService(
+          progressionService: progressionService,
+          hintService: HintService(
+            clueEvaluator: const ClueEvaluator(SpatialClueEvaluator()),
+          ),
+        );
+        final sessionService = GameSessionService(
+          progressionService: progressionService,
+          saveGameService: saveGameService,
+          statisticsService: StatisticsService(_FakeStatsRepo()),
+          achievementService: AchievementService(_FakeAchRepo()),
+        );
+
+        final campaignService = CaseCampaignService(
+          campaignCaseRepository: InMemoryCampaignCaseRepository(),
+        );
+        final stubService = _StubProceduralCaseService(
+          progressionService: progressionService,
+          caseCampaignService: campaignService,
+          forceEmpty: true,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CaseSelectionPage(
+              progressionService: progressionService,
+              saveGameService: saveGameService,
+              economyService: economyService,
+              proceduralCaseService: stubService,
+              sessionService: sessionService,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Archivo sin expedientes disponibles'), findsOneWidget);
+        expect(find.text('Generar expedientes'), findsOneWidget);
+        expect(find.text('No se pudieron cargar los expedientes'), findsNothing);
+      },
+    );
+  });
+}
+
+class _StubProceduralCaseService extends ProceduralCaseService {
+  _StubProceduralCaseService({
+    required super.progressionService,
+    required super.caseCampaignService,
+    this.failCount = 0,
+    this.forceEmpty = false,
+  });
+
+  int failCount;
+  final bool forceEmpty;
+
+  @override
+  Future<List<CaseData>> getAvailableCases({
+    bool waitForBackgroundBatch = true,
+  }) async {
+    if (failCount > 0) {
+      failCount--;
+      throw const StorageException(
+        operation: 'getAvailableCases',
+        message: 'SECRET_INTERNAL_CAUSE',
+      );
+    }
+    if (forceEmpty) {
+      return const [];
+    }
+    return super.getAvailableCases(
+      waitForBackgroundBatch: waitForBackgroundBatch,
+    );
+  }
 }
 

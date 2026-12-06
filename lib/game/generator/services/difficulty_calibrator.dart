@@ -4,6 +4,7 @@ import 'package:nexus_mortis/game/difficulty/models/difficulty_level.dart';
 import 'package:nexus_mortis/game/difficulty/models/reasoning_strategy.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/puzzles/validation/human_deduction_replay.dart';
+import 'package:nexus_mortis/game/solver/models/solver_result.dart';
 
 /// Calibra y verifica la dificultad deductiva real de un puzzle generado.
 class DifficultyCalibrator {
@@ -20,8 +21,13 @@ class DifficultyCalibrator {
     int? minScore,
     int? maxScore,
     HumanDeductionReplayResult? simResult,
+    SolverResult? solverResult,
   }) {
-    final analysis = _analyzer.analyze(caseData, simResult: simResult);
+    final analysis = _analyzer.analyze(
+      caseData,
+      simResult: simResult,
+      solverResult: solverResult,
+    );
 
     if (minScore != null && analysis.difficultyScore < minScore) {
       return null;

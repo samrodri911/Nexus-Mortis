@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus_mortis/data/local/mappers/case_data_mapper.dart';
-import 'package:nexus_mortis/data/local/models/campaign_case_entity.dart';
+import 'package:nexus_mortis/data/models/campaign_case_record.dart';
 import 'package:nexus_mortis/data/repositories/in_memory_campaign_case_repository.dart';
 import 'package:nexus_mortis/game/generator/models/generator_config.dart';
 import 'package:nexus_mortis/game/generator/services/puzzle_generator.dart';
@@ -67,20 +67,21 @@ void main() {
         expect(zoneMap[victimPos], equals(zoneMap[killerPos]), reason: 'Víctima y asesino deben compartir zona');
 
         // 5. Persistencia y Round-trip en Repositorio
-        final entity = CampaignCaseEntity()
-          ..caseId = 'case_p_\$i'
-          ..caseIndex = i
-          ..title = caseData.title
-          ..description = caseData.description
-          ..difficulty = caseData.difficulty.name
-          ..seed = seed
-          ..rows = caseData.boardRows
-          ..columns = caseData.boardColumns
-          ..suspects = caseData.suspects.length
-          ..objects = caseData.placedObjects.length
-          ..caseJson = jsonEncode(CaseDataMapper.toJson(caseData));
+        final record = CampaignCaseRecord(
+          caseId: 'case_p_\$i',
+          caseIndex: i,
+          title: caseData.title,
+          description: caseData.description,
+          difficulty: caseData.difficulty.name,
+          seed: seed,
+          rows: caseData.boardRows,
+          columns: caseData.boardColumns,
+          suspects: caseData.suspects.length,
+          objects: caseData.placedObjects.length,
+          caseJson: jsonEncode(CaseDataMapper.toJson(caseData)),
+        );
 
-        await repo.saveCases([entity]);
+        await repo.saveCases([record]);
 
         final loadedEntities = await repo.getAllCases();
         final loadedEntity = loadedEntities.firstWhere((e) => e.caseId == 'case_p_\$i');

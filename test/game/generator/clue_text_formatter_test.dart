@@ -1,7 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexus_mortis/game/clues/models/clue_type.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_clue_data.dart';
+import 'package:nexus_mortis/game/clues/models/spatial_constraint.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_relation.dart';
+import 'package:nexus_mortis/game/generator/models/generator_config.dart';
 import 'package:nexus_mortis/game/generator/services/clue_text_formatter.dart';
+import 'package:nexus_mortis/game/generator/services/puzzle_generator.dart';
+import 'package:nexus_mortis/game/puzzles/models/zone_theme.dart';
+import 'package:nexus_mortis/game/visual/models/furniture_type.dart';
 
 void main() {
   const formatter = ClueTextFormatter();
@@ -120,5 +126,122 @@ void main() {
       ),
       equals('Ana estaba en una fila más al norte que Carlos.'),
     );
+  });
+
+  test('Contracciones (al/del), concordancia de salas y ausencia de errores gramaticales', () {
+    // Contracciones y concordancia con muebles masculinos y salas compuestas/plurales
+    final zonesAll = {
+      'z_juegos': 'Sala de Juegos',
+      'z_ensayos': 'Sala de Ensayos',
+      'z_arte': 'Galería de Arte',
+      'z_palcos': 'Palcos',
+      'z_camerinos': 'Camerinos',
+      'z_salon': 'Salón Principal',
+    };
+    final objectsMasc = {
+      'obj_escritorio': 'Escritorio',
+      'obj_librero': 'Librero',
+    };
+
+    final doubleClue = SpatialClueData(
+      id: 'c_dual',
+      text: '',
+      suspectId: 's_carlos',
+      constraints: const [
+        SpatialConstraint(
+          targetId: 'z_juegos',
+          relation: SpatialRelation.inZone,
+          type: ClueType.zone,
+        ),
+        SpatialConstraint(
+          targetId: 'obj_escritorio',
+          relation: SpatialRelation.adjacentTo,
+          type: ClueType.adjacency,
+        ),
+      ],
+    );
+
+    final formattedDual = formatter.format(
+      clue: doubleClue,
+      suspectNames: suspects,
+      objectNames: objectsMasc,
+      zoneNames: zonesAll,
+      victimId: 'victim',
+    );
+    expect(
+      formattedDual,
+      equals('Carlos se encontraba en la Sala de Juegos y estaba junto al Escritorio.'),
+    );
+
+    final palcosClue = formatter.format(
+      clue: const SpatialClueData(
+        id: 'c_palcos',
+        text: '',
+        suspectId: 's_ana',
+        constraints: [
+          SpatialConstraint(targetId: 'z_palcos', relation: SpatialRelation.notInZone),
+        ],
+      ),
+      suspectNames: suspects,
+      objectNames: objectsMasc,
+      zoneNames: zonesAll,
+      victimId: 'victim',
+    );
+    expect(palcosClue, equals('Ana no estaba en los Palcos.'));
+
+    final diffRow = formatter.format(
+      clue: const SpatialClueData(
+        id: 'c_dr',
+        text: '',
+        suspectId: 's_carlos',
+        constraints: [
+          SpatialConstraint(targetId: 'obj_librero', relation: SpatialRelation.differentRow),
+        ],
+      ),
+      suspectNames: suspects,
+      objectNames: objectsMasc,
+      zoneNames: zonesAll,
+      victimId: 'victim',
+    );
+    expect(diffRow, equals('Carlos estaba en una fila distinta a la del Librero.'));
+
+    // Barrido de las 24 habitaciones y todos los FurnitureType
+    for (final theme in ZoneTheme.values) {
+      for (final room in theme.availableZoneNames) {
+        final art = ClueTextFormatter.withArticle(room);
+        expect(art.startsWith('el Sala'), isFalse, reason: '$room -> $art');
+        expect(art.startsWith('el Galería'), isFalse, reason: '$room -> $art');
+        expect(art.startsWith('el Palcos'), isFalse, reason: '$room -> $art');
+        expect(art.startsWith('el Camerinos'), isFalse, reason: '$room -> $art');
+        expect(art.startsWith('la Salón'), isFalse, reason: '$room -> $art');
+      }
+    }
+    for (final f in FurnitureType.values) {
+      expect(f.spanishNameWithArticle.isNotEmpty, isTrue);
+    }
+
+    // Barrido real de 30 casos generados verificando cero defectos sintácticos
+    final gen = PuzzleGenerator();
+    for (int i = 0; i < 30; i++) {
+      final res = gen.generate(GeneratorConfig(
+        rows: 5,
+        columns: 5,
+        suspectCount: 4,
+        objectCount: 3,
+        randomSeed: 7700 + i * 29,
+      ));
+      if (res == null) continue;
+      for (final cl in res.caseData.clues) {
+        expect(cl.text.contains(' a el '), isFalse, reason: cl.text);
+        expect(cl.text.contains(' de el '), isFalse, reason: cl.text);
+        expect(cl.text.contains('el Sala '), isFalse, reason: cl.text);
+        expect(cl.text.contains('el Galería'), isFalse, reason: cl.text);
+        expect(cl.text.contains('el Palcos'), isFalse, reason: cl.text);
+        expect(cl.text.contains('el Camerinos'), isFalse, reason: cl.text);
+        expect(cl.text.contains('la Salón'), isFalse, reason: cl.text);
+        expect(cl.text.contains(', estaba '), isFalse, reason: cl.text);
+        expect(cl.text.contains(', no estaba '), isFalse, reason: cl.text);
+      }
+    }
   });
 }

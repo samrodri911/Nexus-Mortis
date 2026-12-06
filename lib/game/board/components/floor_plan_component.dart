@@ -176,7 +176,7 @@ class FloorPlanComponent extends PositionComponent {
       );
 
       final rugRect = geom.zoneRugRects[zone.id];
-      if (rugRect != null) {
+      if (theme.hasRug && rugRect != null) {
         theme.renderRug(
           canvas,
           path,
@@ -301,7 +301,7 @@ class FloorPlanComponent extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    if (_lastLoadedAtlasCount != AtlasManager.instance.loadedAtlasIds.length) {
+    if (_lastLoadedAtlasCount != AtlasManager.instance.loadedAtlasCount) {
       _rebuildCache(size);
     }
     if (_cachedPicture != null) {

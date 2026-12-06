@@ -297,6 +297,7 @@ class _HintOptionCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
         child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           decoration: BoxDecoration(
             color: canAfford ? NexusColors.deskCedar : NexusColors.deskMahogany,
@@ -306,74 +307,81 @@ class _HintOptionCard extends StatelessWidget {
               width: 1.0,
             ),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Row(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(
+              width: 110,
+              child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    icon,
-                    size: 13,
-                    color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
-                  ),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        color: canAfford ? NexusColors.textIvory : NexusColors.textDisabled,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11.5,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 13,
+                        color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
                       ),
-                      overflow: TextOverflow.ellipsis,
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            color: canAfford ? NexusColors.textIvory : NexusColors.textDisabled,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11.5,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      color: canAfford ? NexusColors.textMuted : NexusColors.textDisabled,
+                      fontSize: 9.5,
+                    ),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: NexusColors.deskAbyss,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: canAfford ? NexusColors.brassPrimary : NexusColors.deskBorder,
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$cost',
+                          style: TextStyle(
+                            color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Icon(
+                          Icons.monetization_on_rounded,
+                          color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
+                          size: 11,
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                description,
-                style: TextStyle(
-                  color: canAfford ? NexusColors.textMuted : NexusColors.textDisabled,
-                  fontSize: 9.5,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: NexusColors.deskAbyss,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: canAfford ? NexusColors.brassPrimary : NexusColors.deskBorder,
-                    width: 0.8,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '$cost',
-                      style: TextStyle(
-                        color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(width: 3),
-                    Icon(
-                      Icons.monetization_on_rounded,
-                      color: canAfford ? NexusColors.brassBright : NexusColors.textDisabled,
-                      size: 11,
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

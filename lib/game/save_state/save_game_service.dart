@@ -8,10 +8,28 @@ class SaveGameService {
 
   final ActiveGameRepository _repository;
 
-  /// Exporta el estado lógico actual del tablero y lo guarda en disco.
-  Future<void> saveCurrentGame(String caseId, BoardController controller) async {
-    final state = controller.exportGameState(caseId);
+  /// Exporta el estado lógico actual del tablero junto con métricas de sesión y lo guarda en disco.
+  Future<ActiveGameState> saveCurrentGame(
+    String caseId,
+    BoardController controller, {
+    int mistakes = 0,
+    int hintsUsed = 0,
+    int elapsedSeconds = 0,
+    List<String> reviewedClueIds = const [],
+    List<String> purchasedHints = const [],
+    String? sessionStatusName,
+  }) async {
+    final boardState = controller.exportGameState(caseId);
+    final state = boardState.copyWith(
+      mistakes: mistakes,
+      hintsUsed: hintsUsed,
+      elapsedSeconds: elapsedSeconds,
+      reviewedClueIds: reviewedClueIds,
+      purchasedHints: purchasedHints,
+      sessionStatusName: sessionStatusName,
+    );
     await _repository.saveGame(state);
+    return state;
   }
 
   /// Carga la partida guardada (si existe).

@@ -1,3 +1,4 @@
+import 'package:nexus_mortis/game/difficulty/difficulty_analyzer.dart';
 import 'package:nexus_mortis/game/difficulty/models/difficulty_level.dart';
 
 /// Define la política de configuración estructural y el rango de dificultad deductiva
@@ -108,8 +109,12 @@ class LevelPolicy {
       target = 55.0 + (level - 30) * 0.7; // ~55 a ~61
     } else if (level < 50) {
       target = 62.0 + (level - 40) * 0.7; // ~62 a ~68
+    } else if (level < 65) {
+      // 6x6 con 5 sospechosos: rango empírico denso alrededor de 60..71
+      target = (64.0 + (level - 50) * 0.3).clamp(64.0, 68.0);
     } else {
-      target = (70.0 + (level - 50) * 0.5).clamp(70.0, 95.0);
+      // 6x6 con 6 sospechosos: rango empírico alcanzable hasta ~82 sin techos imposibles
+      target = (69.0 + (level - 65) * 0.25).clamp(69.0, 76.0);
     }
 
     final int targetScore = target.round().clamp(20, 95);
@@ -118,14 +123,7 @@ class LevelPolicy {
     final int tolerance = level < 20 ? 9 : (level < 40 ? 10 : 11);
     final int maxDelta = (level % 10 == 0) ? 12 : (level < 20 ? 8 : 10);
 
-    final DifficultyLevel diffLevel;
-    if (targetScore <= 40) {
-      diffLevel = DifficultyLevel.easy;
-    } else if (targetScore <= 65) {
-      diffLevel = DifficultyLevel.medium;
-    } else {
-      diffLevel = DifficultyLevel.hard;
-    }
+    final diffLevel = DifficultyAnalyzer.levelForScore(targetScore);
 
     return LevelPolicy(
       level: level,

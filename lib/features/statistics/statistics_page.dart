@@ -150,27 +150,34 @@ class StatisticsPage extends StatelessWidget {
                                     child: Row(
                                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                                       children: [
-                                        _MiniStatPill(
-                                          label: 'Campaña',
-                                          value: '${stats.campaignCasesSolved}',
+                                        Expanded(
+                                          child: _MiniStatPill(
+                                            label: 'Campaña',
+                                            value: '${stats.campaignCasesSolved}',
+                                          ),
                                         ),
                                         Container(
                                           width: 1,
                                           height: 22,
                                           color: NexusColors.deskBorder,
                                         ),
-                                        _MiniStatPill(
-                                          label: 'Procedimentales',
-                                          value: '${stats.proceduralCasesSolved}',
+                                        Expanded(
+                                          child: _MiniStatPill(
+                                            label: 'Casos 3★',
+                                            value:
+                                                '${stats.bestStarsPerCase.values.where((s) => s == 3).length}',
+                                          ),
                                         ),
                                         Container(
                                           width: 1,
                                           height: 22,
                                           color: NexusColors.deskBorder,
                                         ),
-                                        _MiniStatPill(
-                                          label: 'Informes Usados',
-                                          value: '${stats.totalHintsUsed}',
+                                        Expanded(
+                                          child: _MiniStatPill(
+                                            label: 'Informes Usados',
+                                            value: '${stats.totalHintsUsed}',
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -185,10 +192,13 @@ class StatisticsPage extends StatelessWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
-                                  'CONDECORACIONES Y LOGROS',
-                                  style: NexusTokens.sectionOverline,
+                                const Expanded(
+                                  child: Text(
+                                    'CONDECORACIONES Y LOGROS',
+                                    style: NexusTokens.sectionOverline,
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 9,

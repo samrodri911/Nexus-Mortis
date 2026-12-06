@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:nexus_mortis/game/generator/models/case_generation_exception.dart';
 import 'package:nexus_mortis/game/generator/models/generation_result.dart';
 import 'package:nexus_mortis/game/generator/models/generator_config.dart';
 import 'package:nexus_mortis/game/generator/services/puzzle_generator.dart';
@@ -23,6 +24,7 @@ class GeneratedCaseSource implements CaseSource {
     final baseSeed = config.randomSeed ?? DateTime.now().millisecondsSinceEpoch;
     int currentSeed = baseSeed;
     GenerationResult? result;
+    CaseGenerationException? lastError;
 
     // Intentar generar con la semilla provista o iterar semillas consecutivas si fue aleatoria
     for (int attempt = 0; attempt < 5; attempt++) {
@@ -32,20 +34,33 @@ class GeneratedCaseSource implements CaseSource {
         suspectCount: config.suspectCount,
         objectCount: config.objectCount,
         targetDifficulty: config.targetDifficulty,
+        minDifficultyScore: config.minDifficultyScore,
+        maxDifficultyScore: config.maxDifficultyScore,
         minClues: config.minClues,
         maxClues: config.maxClues,
         maxAttempts: config.maxAttempts,
+        recentSignatures: config.recentSignatures,
+        maxSimilarityThreshold: config.maxSimilarityThreshold,
+        allowFallback: config.allowFallback,
         randomSeed: currentSeed,
       );
 
-      result = _puzzleGenerator.generate(attemptConfig);
-      if (result != null) break;
-      if (config.randomSeed != null) break; // Si se especificó una semilla fija, no cambiarla
-      currentSeed++;
+      try {
+        result = _puzzleGenerator.generateOrThrow(attemptConfig);
+        break;
+      } on CaseGenerationException catch (e) {
+        lastError = e;
+        if (config.randomSeed != null) break; // Si se especificó una semilla fija, no cambiarla
+        currentSeed++;
+      }
     }
 
     if (result == null) {
-      throw StateError('No se pudo generar un puzzle con la configuración provista.');
+      throw lastError ??
+          const CaseGenerationException(
+            reason: CaseGenerationFailureReason.attemptsExhausted,
+            message: 'No se pudo generar un puzzle con la configuración provista.',
+          );
     }
 
     final id = identityFactory.createProceduralId(currentSeed);
@@ -61,6 +76,7 @@ class GeneratedCaseSource implements CaseSource {
       objectCount: metadata.objects,
       targetDifficulty: metadata.difficulty,
       randomSeed: metadata.seed,
+      allowFallback: false,
     );
 
     final result = _puzzleGenerator.generate(config);
@@ -94,6 +110,7 @@ class GeneratedCaseSource implements CaseSource {
       solution: data.solution,
       requiredCaseId: data.requiredCaseId,
       origin: origin,
+      zoneTheme: data.zoneTheme,
     );
   }
 }

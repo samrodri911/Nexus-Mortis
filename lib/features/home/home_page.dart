@@ -43,6 +43,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final NexusGame _game;
   bool _isExiting = false;
+  bool _isConfirmingExit = false;
   bool _isNavigatingToResults = false;
   String? _selectedZoneId;
 
@@ -63,16 +64,43 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onObjectInspected: _showFurnitureInspection,
     );
 
+    _game.boardController.onCandidateRequiresSuspect = () {
+      _showBoardFeedback('Elige primero un sospechoso arriba o cambia a X');
+    };
+    widget.sessionService.lastStorageError.addListener(_onStorageErrorChanged);
+    widget.sessionService.clearStorageError();
     widget.sessionService.registerController(_game.boardController);
+    _game.boardController.version.addListener(_onBoardMutated);
     NexusAudioService.instance.startInvestigationAmbience();
   }
 
+  void _onStorageErrorChanged() {
+    final msg = widget.sessionService.lastStorageError.value;
+    if (msg == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: NexusColors.waxCrimson,
+        ),
+      );
+  }
+
+  void _onBoardMutated() {
+    widget.sessionService.scheduleAutosave();
+  }
+
   void _showFurnitureInspection(String objectId, String? label) {
-    if (!mounted) return;
     final display = (label != null && label.isNotEmpty) ? label : objectId;
+    _showBoardFeedback('Evidencia fija: $display');
+  }
+
+  void _showBoardFeedback(String message) {
+    if (!mounted) return;
     _inspectionTimer?.cancel();
     setState(() {
-      _inspectedFurnitureText = 'Evidencia fija: $display';
+      _inspectedFurnitureText = message;
     });
     _inspectionTimer = Timer(const Duration(milliseconds: 2200), () {
       if (mounted) {
@@ -86,6 +114,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _inspectionTimer?.cancel();
+    _game.clearHoverState();
+    widget.sessionService.lastStorageError.removeListener(_onStorageErrorChanged);
+    _game.boardController.version.removeListener(_onBoardMutated);
     WidgetsBinding.instance.removeObserver(this);
     NexusAudioService.instance.stopInvestigationAmbience();
     widget.sessionService.unregisterController();
@@ -94,20 +125,61 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
       widget.sessionService.pauseGame();
       NexusAudioService.instance.stopInvestigationAmbience();
     } else if (state == AppLifecycleState.resumed) {
+      widget.sessionService.resumeFromBackground();
       NexusAudioService.instance.startInvestigationAmbience();
     }
   }
 
   Future<void> _exitGame() async {
-    if (_isExiting) return;
+    if (_isExiting || _isConfirmingExit) return;
+    _isConfirmingExit = true;
+
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: NexusColors.deskWalnut,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+          side: const BorderSide(color: NexusColors.brassPrimary, width: 1.2),
+        ),
+        title: const Text(
+          '¿Salir de la investigación?',
+          style: NexusTokens.displayMedium,
+        ),
+        content: const Text(
+          'Tu progreso actual en el plano se guardará automáticamente para retomarlo después.',
+          style: NexusTokens.bodyPrimary,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Seguir investigando'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Guardar y salir'),
+          ),
+        ],
+      ),
+    );
+    _isConfirmingExit = false;
+    if (shouldExit != true || _isExiting) return;
+
     _isExiting = true;
 
     NexusAudioService.instance.playSfx(NexusSfx.paper);
-    await widget.sessionService.pauseGame();
+    try {
+      await widget.sessionService.pauseGame();
+    } catch (e, st) {
+      debugPrint('[HomePage._exitGame] Error guardando al salir: $e\n$st');
+    }
 
     if (!mounted) return;
 
@@ -128,7 +200,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final currentCase = widget.sessionService.currentCase;
     if (currentCase == null) return;
 
-    final state = _game.boardController.exportPlayerState();
+    if (!_game.boardController.areAllSuspectsConfirmed) {
+      NexusAudioService.instance.playSfx(NexusSfx.error);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'El tablero está incompleto. Debes confirmar la ubicación de todos los sospechosos y de la víctima.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final state = _game.boardController.exportPlayerState(onlyConfirmed: true);
     final result = _game.validationService.validateBoard(state);
 
     if (result.status == ValidationStatus.incomplete ||
@@ -167,7 +251,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       );
 
-      if (gameResult != null && mounted) {
+      if (gameResult == null) {
+        widget.sessionService.cancelAwaitingKiller();
+        return;
+      }
+
+      if (mounted) {
         if (_isNavigatingToResults) return;
         _isNavigatingToResults = true;
 
@@ -212,12 +301,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         body: SafeArea(
           child: Column(
             children: [
-              ValueListenableBuilder<ValidationStatus>(
-                valueListenable: _game.puzzleStatus,
-                builder: (context, status, _) {
+              ValueListenableBuilder<bool>(
+                valueListenable: _game.isBoardReadyToSubmit,
+                builder: (context, isReady, _) {
                   return _TopInvestigationBar(
                     caseTitle: currentCase.title,
-                    isReadyForAccusation: status == ValidationStatus.readyForKiller,
+                    isReadyForAccusation: isReady,
                     onExit: _exitGame,
                     onOpenGuide: () {
                       NexusAudioService.instance.playSfx(NexusSfx.paper);
@@ -256,7 +345,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: GameWidget<NexusGame>(game: _game),
+                      child: MouseRegion(
+                        onExit: (_) => _game.clearHoverState(),
+                        child: GameWidget<NexusGame>(game: _game),
+                      ),
                     ),
                     // Etiqueta flotante de inspección al tocar un mueble fijo del plano
                     if (_inspectedFurnitureText != null)
@@ -309,6 +401,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               CluePanel(
                 controller: _game.boardController,
                 caseData: currentCase,
+                reviewedCluesListenable:
+                    widget.sessionService.reviewedCluesNotifier,
+                onToggleClueReviewed: widget.sessionService.toggleReviewedClue,
               ),
             ],
           ),
@@ -379,49 +474,52 @@ class _TopInvestigationBar extends StatelessWidget {
             onPressed: onOpenGuide,
           ),
           const SizedBox(width: 2),
-          GestureDetector(
-            onTap: onSubmit,
-            child: AnimatedContainer(
-              duration: NexusTokens.animNormal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: isReadyForAccusation
-                    ? NexusColors.waxCrimson
-                    : NexusColors.brassPrimary.withAlpha(34),
-                borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
-                border: Border.all(
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onSubmit,
+              borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+              child: AnimatedContainer(
+                duration: NexusTokens.animNormal,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
                   color: isReadyForAccusation
-                      ? NexusColors.brassBright
-                      : NexusColors.brassPrimary,
-                  width: isReadyForAccusation ? 1.4 : 1.0,
-                ),
-                boxShadow: isReadyForAccusation
-                    ? NexusTokens.glowColor(NexusColors.waxBright, blur: 10)
-                    : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isReadyForAccusation
-                        ? Icons.gavel_rounded
-                        : Icons.fact_check_outlined,
-                    size: 14,
+                      ? NexusColors.waxCrimson
+                      : NexusColors.brassPrimary.withAlpha(34),
+                  borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+                  border: Border.all(
                     color: isReadyForAccusation
                         ? NexusColors.brassBright
-                        : NexusColors.brassBright,
+                        : NexusColors.brassPrimary,
+                    width: isReadyForAccusation ? 1.4 : 1.0,
                   ),
-                  const SizedBox(width: 5),
-                  const Text(
-                    'Resolver',
-                    style: TextStyle(
-                      color: NexusColors.textIvory,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                      letterSpacing: 0.5,
+                  boxShadow: isReadyForAccusation
+                      ? NexusTokens.glowColor(NexusColors.waxBright, blur: 10)
+                      : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isReadyForAccusation
+                          ? Icons.gavel_rounded
+                          : Icons.fact_check_outlined,
+                      size: 14,
+                      color: NexusColors.brassBright,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 5),
+                    const Text(
+                      'Resolver',
+                      style: TextStyle(
+                        color: NexusColors.textIvory,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

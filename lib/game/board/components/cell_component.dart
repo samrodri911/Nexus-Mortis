@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/game/board/models/cell_annotation.dart';
 import 'package:nexus_mortis/game/board/models/cell_data.dart';
@@ -17,7 +18,7 @@ import 'package:nexus_mortis/game/visual/services/portrait_sprite_cache.dart';
 /// - Renderizar candidatos con código cromático por sospechoso y cápsula activa iluminada.
 /// - Renderizar marcas de eliminación (X manual en tinta carmín y Auto-X en grafito).
 /// - Ejecutar microanimaciones fluidas al marcar, descartar o confirmar en tiempo real.
-class CellComponent extends PositionComponent with TapCallbacks {
+class CellComponent extends PositionComponent with TapCallbacks, HoverCallbacks {
   CellComponent({
     required this.cellData,
     required this.onTapped,
@@ -26,11 +27,30 @@ class CellComponent extends PositionComponent with TapCallbacks {
     this.victimId,
     this.objectLabel,
     this.onBlockedTapped,
+    this.onHoverChanged,
     required super.position,
     required super.size,
-  }) {
+  }) : _suspectInfoById = _buildSuspectInfoMap(allSuspects, victimId) {
     priority = 30;
     _syncSnapshot();
+  }
+
+  static Map<String, _SuspectRenderEntry> _buildSuspectInfoMap(
+    List<SuspectData> allSuspects,
+    String? victimId,
+  ) {
+    return {
+      for (final s in allSuspects)
+        s.id: _SuspectRenderEntry(
+          suspect: s,
+          profile: SuspectVisualProfile.resolve(
+            s.id,
+            s.name,
+            victimId: victimId,
+          ),
+          initial: s.name.isNotEmpty ? s.name[0].toUpperCase() : '?',
+        ),
+    };
   }
 
   final CellData cellData;
@@ -40,11 +60,25 @@ class CellComponent extends PositionComponent with TapCallbacks {
   final String? victimId;
   final String? objectLabel;
   final void Function(String objectId, String? label)? onBlockedTapped;
+  final void Function(CellComponent cell, bool isHovered)? onHoverChanged;
+  final Map<String, _SuspectRenderEntry> _suspectInfoById;
+
+  // Tintas de hover preasignadas para dibujar fuera de la caché sin asignaciones por frame
+  static final ui.Paint _hoverFillPaint = ui.Paint()
+    ..color = NexusColors.brassBright.withAlpha(24);
+  static final ui.Paint _hoverBorderPaint = ui.Paint()
+    ..color = NexusColors.brassPrimary.withAlpha(145)
+    ..style = ui.PaintingStyle.stroke
+    ..strokeWidth = 1.4;
+  static final ui.Paint _blockedHoverBorderPaint = ui.Paint()
+    ..color = NexusColors.brassBright.withAlpha(110)
+    ..style = ui.PaintingStyle.stroke
+    ..strokeWidth = 1.1;
 
   // Tintas de deducción sobre plano arquitectónico
   static const _colorEliminatedX = ui.Color(0xFFB82528);
   static const _colorEliminatedShadow = ui.Color(0x28561012);
-  static const _colorAutoX = ui.Color(0xFF8C8479);
+  static const _colorAutoX = ui.Color(0xFF5D564E);
 
   // Medallón confirmado
   static const _colorMedalDark = ui.Color(0xFF1B1512);
@@ -63,6 +97,69 @@ class CellComponent extends PositionComponent with TapCallbacks {
   double _stampProgress = 1.0; // 0..1 para animación de confirmación
   double _inkProgress = 1.0;   // 0..1 para animación de trazo X / candidato
   double _tapRipple = 1.0;     // 0..1 para pulso sutil al tocar
+
+  // Caché ui.Picture para celdas en estado estable (cero layout de texto por frame)
+  ui.Picture? _cachedPicture;
+  double _cachedW = -1;
+  double _cachedH = -1;
+  String? _cachedConfirmedId;
+  CellAnnotation _cachedAnnotation = CellAnnotation.none;
+  bool _cachedAutoEliminated = false;
+  String? _cachedActiveId;
+  int _cachedPortraitCount = -1;
+  List<String> _cachedCandidateIds = const [];
+  bool _hoverActive = false;
+  int _cacheBuildCount = 0;
+
+  @override
+  bool get isHovered => _hoverActive;
+
+  bool get _isInteractive => !cellData.isBlocked || cellData.objectId != null;
+
+  @visibleForTesting
+  int get debugCacheBuildCount => _cacheBuildCount;
+
+  /// Restaura el estado de hover de la celda sin invalidar [_cachedPicture].
+  void clearHover() {
+    _hoverActive = false;
+  }
+
+  void _disposeCache() {
+    _cachedPicture?.dispose();
+    _cachedPicture = null;
+  }
+
+  @override
+  void onHoverEnter() {
+    if (!_isInteractive || _hoverActive) return;
+    _hoverActive = true;
+    onHoverChanged?.call(this, true);
+  }
+
+  @override
+  void onHoverExit() {
+    if (!_hoverActive) return;
+    _hoverActive = false;
+    onHoverChanged?.call(this, false);
+  }
+
+  @override
+  void onRemove() {
+    if (_hoverActive) {
+      _hoverActive = false;
+      onHoverChanged?.call(this, false);
+    }
+    _disposeCache();
+    super.onRemove();
+  }
+
+  static bool _matchesCandidates(Set<String> current, List<String> cached) {
+    if (current.length != cached.length) return false;
+    for (final id in cached) {
+      if (!current.contains(id)) return false;
+    }
+    return true;
+  }
 
   void _syncSnapshot() {
     _prevConfirmedId = cellData.confirmedSuspectId;
@@ -111,12 +208,100 @@ class CellComponent extends PositionComponent with TapCallbacks {
   void render(ui.Canvas canvas) {
     final w = size.x;
     final h = size.y;
+    if (w <= 0 || h <= 0) return;
 
     // 1. Celdas Bloqueadas: delegadas íntegramente a FurnitureLayerComponent (Priority 10).
     if (cellData.isBlocked) {
+      if (_cachedPicture != null) _disposeCache();
+      if (_hoverActive && cellData.objectId != null) {
+        _renderHoverOverlay(canvas, w, h, blocked: true);
+      }
       return;
     }
 
+    final cands = cellData.candidateSuspectIds;
+    final hasContent = cellData.confirmedSuspectId != null ||
+        cellData.isAutoEliminated ||
+        cellData.annotation == CellAnnotation.eliminated ||
+        (cellData.isFree && cands.isNotEmpty);
+
+    final settled =
+        _stampProgress >= 1.0 && _inkProgress >= 1.0 && _tapRipple >= 1.0;
+
+    if (!settled) {
+      if (_cachedPicture != null) _disposeCache();
+      _renderLive(canvas, w, h);
+      if (_hoverActive) {
+        _renderHoverOverlay(canvas, w, h);
+      }
+      return;
+    }
+
+    if (!hasContent) {
+      if (_cachedPicture != null) _disposeCache();
+      if (_hoverActive) {
+        _renderHoverOverlay(canvas, w, h);
+      }
+      return;
+    }
+
+    final activeId = getActiveSuspectId();
+    final portraitCount = PortraitSpriteCache.instance.loadedCount;
+
+    if (_cachedPicture == null ||
+        _cachedW != w ||
+        _cachedH != h ||
+        _cachedConfirmedId != cellData.confirmedSuspectId ||
+        _cachedAnnotation != cellData.annotation ||
+        _cachedAutoEliminated != cellData.isAutoEliminated ||
+        _cachedActiveId != activeId ||
+        _cachedPortraitCount != portraitCount ||
+        !_matchesCandidates(cands, _cachedCandidateIds)) {
+      _disposeCache();
+      final recorder = ui.PictureRecorder();
+      final recCanvas = ui.Canvas(recorder, ui.Rect.fromLTWH(0, 0, w, h));
+      _renderLive(recCanvas, w, h, activeIdOverride: activeId);
+      _cachedPicture = recorder.endRecording();
+      _cacheBuildCount++;
+      _cachedW = w;
+      _cachedH = h;
+      _cachedConfirmedId = cellData.confirmedSuspectId;
+      _cachedAnnotation = cellData.annotation;
+      _cachedAutoEliminated = cellData.isAutoEliminated;
+      _cachedActiveId = activeId;
+      _cachedPortraitCount = portraitCount;
+      _cachedCandidateIds = List<String>.of(cands, growable: false);
+    }
+
+    canvas.drawPicture(_cachedPicture!);
+    if (_hoverActive) {
+      _renderHoverOverlay(canvas, w, h);
+    }
+  }
+
+  void _renderHoverOverlay(
+    ui.Canvas canvas,
+    double w,
+    double h, {
+    bool blocked = false,
+  }) {
+    final inset = min(w, h) * 0.055;
+    final rect = ui.RRect.fromRectAndRadius(
+      ui.Rect.fromLTWH(inset, inset, max(0.0, w - inset * 2), max(0.0, h - inset * 2)),
+      const ui.Radius.circular(3.5),
+    );
+    if (!blocked) {
+      canvas.drawRRect(rect, _hoverFillPaint);
+    }
+    canvas.drawRRect(rect, blocked ? _blockedHoverBorderPaint : _hoverBorderPaint);
+  }
+
+  void _renderLive(
+    ui.Canvas canvas,
+    double w,
+    double h, {
+    String? activeIdOverride,
+  }) {
     // Pulso sutil de retroalimentación táctil
     if (_tapRipple < 1.0) {
       final ease = 1.0 - _tapRipple;
@@ -128,7 +313,7 @@ class CellComponent extends PositionComponent with TapCallbacks {
 
     // 2. Celda Confirmada (Medallón de evidencia con retrato y lacre)
     if (cellData.confirmedSuspectId != null) {
-      _renderConfirmed(canvas, w, h);
+      _renderConfirmed(canvas, w, h, activeIdOverride: activeIdOverride);
       return;
     }
 
@@ -144,22 +329,30 @@ class CellComponent extends PositionComponent with TapCallbacks {
 
     // 5. Candidatos (mini-cuadrícula con color de expediente por sospechoso)
     if (cellData.isFree && cellData.candidateSuspectIds.isNotEmpty) {
-      _renderCandidates(canvas, w, h);
+      _renderCandidates(canvas, w, h, activeIdOverride: activeIdOverride);
     }
   }
 
-  void _renderConfirmed(ui.Canvas canvas, double w, double h) {
+  void _renderConfirmed(
+    ui.Canvas canvas,
+    double w,
+    double h, {
+    String? activeIdOverride,
+  }) {
     final suspectId = cellData.confirmedSuspectId!;
-    final suspect = allSuspects.firstWhere(
-      (s) => s.id == suspectId,
-      orElse: () => SuspectData(id: suspectId, name: '?'),
-    );
-    final profile = SuspectVisualProfile.resolve(
-      suspect.id,
-      suspect.name,
-      victimId: victimId,
-    );
-    final initial = suspect.name.isNotEmpty ? suspect.name[0].toUpperCase() : '?';
+    final entry = _suspectInfoById[suspectId] ??
+        _SuspectRenderEntry(
+          suspect: SuspectData(id: suspectId, name: '?'),
+          profile: SuspectVisualProfile.resolve(
+            suspectId,
+            '?',
+            victimId: victimId,
+          ),
+          initial: '?',
+        );
+    final suspect = entry.suspect;
+    final profile = entry.profile;
+    final initial = entry.initial;
 
     final center = ui.Offset(w / 2, h / 2);
     final baseRadius = min(w, h) * 0.40;
@@ -181,7 +374,7 @@ class CellComponent extends PositionComponent with TapCallbacks {
     );
 
     // Halo sutil si este sospechoso está seleccionado actualmente
-    final isSelected = getActiveSuspectId() == suspectId;
+    final isSelected = (activeIdOverride ?? getActiveSuspectId()) == suspectId;
     if (isSelected) {
       canvas.drawCircle(
         center,
@@ -345,14 +538,19 @@ class CellComponent extends PositionComponent with TapCallbacks {
       ..color = _colorAutoX
       ..style = ui.PaintingStyle.stroke
       ..strokeCap = ui.StrokeCap.round
-      ..strokeWidth = 1.35;
+      ..strokeWidth = 1.7;
     final padding = min(w, h) * 0.29;
     canvas.drawLine(ui.Offset(padding, padding), ui.Offset(w - padding, h - padding), paint);
     canvas.drawLine(ui.Offset(w - padding, padding), ui.Offset(padding, h - padding), paint);
   }
 
-  void _renderCandidates(ui.Canvas canvas, double w, double h) {
-    final activeId = getActiveSuspectId();
+  void _renderCandidates(
+    ui.Canvas canvas,
+    double w,
+    double h, {
+    String? activeIdOverride,
+  }) {
+    final activeId = activeIdOverride ?? getActiveSuspectId();
     final count = allSuspects.length;
     if (count == 0) return;
 
@@ -378,12 +576,15 @@ class CellComponent extends PositionComponent with TapCallbacks {
       final cy = inset + row * slotH + (slotH / 2);
 
       final isActive = suspect.id == activeId;
-      final profile = SuspectVisualProfile.resolve(
-        suspect.id,
-        suspect.name,
-        victimId: victimId,
-      );
-      final initial = suspect.name.isNotEmpty ? suspect.name[0].toUpperCase() : '?';
+      final entry = _suspectInfoById[suspect.id];
+      final profile = entry?.profile ??
+          SuspectVisualProfile.resolve(
+            suspect.id,
+            suspect.name,
+            victimId: victimId,
+          );
+      final initial = entry?.initial ??
+          (suspect.name.isNotEmpty ? suspect.name[0].toUpperCase() : '?');
       final boxSize = min(slotW, slotH) * 0.80;
 
       if (isActive) {
@@ -475,4 +676,16 @@ class CellComponent extends PositionComponent with TapCallbacks {
     }
     onTapped(cellData.row, cellData.col);
   }
+}
+
+class _SuspectRenderEntry {
+  const _SuspectRenderEntry({
+    required this.suspect,
+    required this.profile,
+    required this.initial,
+  });
+
+  final SuspectData suspect;
+  final SuspectVisualProfile profile;
+  final String initial;
 }

@@ -382,5 +382,36 @@ void main() {
         }
       }
     });
+
+    test('suprime decoraciones en habitaciones vacías cuando suppressEmptyRoomDecorations está activo y excluye tipos lógicos canónicos', () {
+      final plan = VisualMapBuilder.build(
+        zones: testZones,
+        blockedCells: blockedCells,
+        caseSeed: 42,
+        theme: ZoneTheme.classicMansion,
+        suppressEmptyRoomDecorations: true,
+      );
+
+      // z2 (Salón Principal) tiene 0 objetos lógicos en blockedCells -> 0 decoraciones
+      expect(plan.forZone('z2')!.decorations, isEmpty);
+
+      // Ninguna decoración generada debe coincidir con IDs canónicos de FurnitureType
+      final fullPlan = VisualMapBuilder.build(
+        zones: testZones,
+        blockedCells: const {},
+        caseSeed: 42,
+        theme: ZoneTheme.classicMansion,
+      );
+      for (final room in fullPlan.rooms.values) {
+        for (final dec in room.decorations) {
+          expect(
+            ['obj_cama', 'obj_silla', 'obj_mesa', 'obj_escritorio', 'obj_librero', 'obj_caja', 'obj_lampara', 'obj_armario', 'obj_reloj']
+                .contains(dec.objectId),
+            isFalse,
+            reason: 'Tipo lógico ${dec.objectId} no debe usarse como decoración',
+          );
+        }
+      }
+    });
   });
 }

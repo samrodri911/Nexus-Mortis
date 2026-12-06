@@ -57,18 +57,18 @@ class DefaultAchievements {
     AchievementDefinition(
       id: 'campaign_complete',
       title: 'Caso Cerrado',
-      description: 'Completa todos los casos de la campaña.',
+      description: 'Completa el primer volumen de 10 expedientes de campaña.',
       iconName: 'military_tech',
       conditionType: AchievementConditionType.campaignComplete,
       targetValue: 1,
     ),
     AchievementDefinition(
-      id: 'first_procedural',
-      title: 'Territorio Desconocido',
-      description: 'Resuelve tu primer caso procedimental.',
+      id: 'veteran_detective',
+      title: 'Inspector Veterano',
+      description: 'Resuelve 5 casos distintos de investigación.',
       iconName: 'explore',
-      conditionType: AchievementConditionType.proceduralSolved,
-      targetValue: 1,
+      conditionType: AchievementConditionType.puzzlesSolved,
+      targetValue: 5,
     ),
   ];
 }

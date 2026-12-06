@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexus_mortis/core/services/nexus_settings_service.dart';
 import 'package:nexus_mortis/features/home/clue_panel.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 import 'package:nexus_mortis/game/puzzles/data/demo_case_001.dart';
@@ -93,6 +94,69 @@ void main() {
       // Vuelve a estar colapsado a 46px
       final RenderBox collapsedBox = tester.renderObject(find.byType(AnimatedContainer));
       expect(collapsedBox.size.height, equals(46.0));
+    });
+
+    testWidgets('buildClueKeywordSpan y CluePanel respetan highlightClueKeywords', (tester) async {
+      const text = 'Juan estaba al norte del Salón junto al Escritorio.';
+      final enabledSpan = buildClueKeywordSpan(
+        text,
+        baseStyle: const TextStyle(color: Colors.white),
+        enabled: true,
+        suspectTokens: const {'Juan'},
+        placeTokens: const {'Salón', 'Escritorio'},
+      );
+      final disabledSpan = buildClueKeywordSpan(
+        text,
+        baseStyle: const TextStyle(color: Colors.white),
+        enabled: false,
+        suspectTokens: const {'Juan'},
+        placeTokens: const {'Salón', 'Escritorio'},
+      );
+
+      expect(enabledSpan.toPlainText(), equals(text));
+      expect(enabledSpan.children, isNotNull);
+      expect(enabledSpan.children!.length, greaterThan(1));
+      expect(disabledSpan.children, isNull);
+
+      final prev = NexusSettingsService.instance.current;
+      addTearDown(() => NexusSettingsService.instance.updateInMemory(prev));
+
+      NexusSettingsService.instance.updateInMemory(
+        prev.copyWith(highlightClueKeywords: true),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                const Expanded(child: SizedBox()),
+                CluePanel(controller: controller, caseData: testCase),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('PISTAS'));
+      await tester.pumpAndSettle();
+
+      final richTextsEnabled = tester.widgetList<Text>(find.byType(Text))
+          .where((t) => t.textSpan != null)
+          .toList();
+      expect(richTextsEnabled.any((t) => (t.textSpan as TextSpan).children?.isNotEmpty == true), isTrue);
+
+      NexusSettingsService.instance.updateInMemory(
+        prev.copyWith(highlightClueKeywords: false),
+      );
+      await tester.pump();
+
+      final richTextsDisabled = tester.widgetList<Text>(find.byType(Text))
+          .where((t) => t.textSpan != null)
+          .toList();
+      expect(
+        richTextsDisabled.any((t) => (t.textSpan as TextSpan).children?.isNotEmpty == true),
+        isFalse,
+      );
     });
   });
 }

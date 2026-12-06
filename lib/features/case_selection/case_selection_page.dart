@@ -50,12 +50,88 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
   }
 
   void _loadCases() {
-    _casesFuture = widget.proceduralCaseService.getAvailableCases();
+    _casesFuture = widget.proceduralCaseService
+        .getAvailableCases(waitForBackgroundBatch: false)
+        .then((cases) {
+      final pending = widget
+          .proceduralCaseService.caseCampaignService.activeBatchGeneration;
+      if (pending != null) {
+        pending.then((_) {
+          if (mounted) {
+            setState(() {
+              _casesFuture = widget.proceduralCaseService.caseCampaignService
+                  .getAvailableCases();
+            });
+          }
+        }).catchError((Object e, StackTrace st) {
+          debugPrint(
+            '[CaseSelectionPage] Error en pre-generación en segundo plano: $e\n$st',
+          );
+        });
+      }
+      return cases;
+    });
+  }
+
+  void _retryLoadCases() {
+    setState(() {
+      _loadCases();
+    });
   }
 
   Future<void> _startCase(BuildContext context, CaseData caseData) async {
     if (widget.sessionService.hasActiveSession) return;
     try {
+      // Si hay una partida pausada (en memoria o en disco), preguntar al usuario en vez de lanzar StateError.
+      final pausedInMemory =
+          widget.sessionService.currentSession?.status == GameSessionStatus.paused;
+      final savedOnDisk =
+          widget.sessionService.activeState ?? await widget.saveGameService.loadGame();
+
+      if ((pausedInMemory || savedOnDisk != null) && context.mounted) {
+        final action = await showDialog<String>(
+          context: context,
+          builder: (dialogCtx) => AlertDialog(
+            backgroundColor: NexusColors.deskWalnut,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+              side: const BorderSide(color: NexusColors.brassPrimary, width: 1.2),
+            ),
+            title: const Text(
+              'Investigación en curso',
+              style: NexusTokens.displayMedium,
+            ),
+            content: const Text(
+              'Ya tienes un expediente abierto sobre la mesa. ¿Deseas retomarlo o abandonarlo para iniciar uno nuevo?',
+              style: NexusTokens.bodyPrimary,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop('cancel'),
+                child: const Text('Cancelar'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop('resume'),
+                child: const Text('Retomar actual'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(dialogCtx).pop('abandon'),
+                child: const Text('Abrir nuevo'),
+              ),
+            ],
+          ),
+        );
+
+        if (action == null || action == 'cancel') return;
+        if (action == 'resume') {
+          if (context.mounted) {
+            await _resumePaused(context);
+          }
+          return;
+        }
+        await widget.sessionService.abandonGame();
+      }
+
       NexusAudioService.instance.playSfx(NexusSfx.paper);
       await widget.sessionService.startNewGame(caseData);
       if (!context.mounted) return;
@@ -68,30 +144,74 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
           ),
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('[CaseSelectionPage._startCase] Error iniciando ${caseData.id}: $e\n$st');
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al iniciar el expediente: $e')),
+        const SnackBar(
+          content: Text(
+            'No se pudo abrir el expediente. Verifica el almacenamiento e inténtalo de nuevo.',
+          ),
+        ),
       );
     }
   }
 
-  void _resumePaused(BuildContext context) {
-    final activeState = widget.sessionService.activeState;
-    if (activeState == null) return;
-    NexusAudioService.instance.playSfx(NexusSfx.paper);
-    Navigator.of(context).pushReplacement(
-      buildNexusRoute(
-        ResumeGamePage(
-          saveState: activeState,
-          progressionService: widget.progressionService,
-          saveGameService: widget.saveGameService,
-          economyService: widget.economyService,
-          proceduralCaseService: widget.proceduralCaseService,
-          sessionService: widget.sessionService,
+  Future<void> _resumePaused(BuildContext context) async {
+    try {
+      final activeState = widget.sessionService.activeState ??
+          await widget.saveGameService.loadGame();
+
+      if (activeState == null) {
+        // Caso límite en memoria sin snapshot en disco: reanudar directamente si sigue la sesión en memoria.
+        if (widget.sessionService.currentCase != null) {
+          widget.sessionService.resumeFromBackground();
+          if (!context.mounted) return;
+          NexusAudioService.instance.playSfx(NexusSfx.paper);
+          Navigator.of(context).pushReplacement(
+            buildNexusRoute(
+              HomePage(
+                economyService: widget.economyService,
+                proceduralCaseService: widget.proceduralCaseService,
+                sessionService: widget.sessionService,
+              ),
+            ),
+          );
+        } else if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No se encontró ninguna investigación pendiente.'),
+            ),
+          );
+        }
+        return;
+      }
+
+      if (!context.mounted) return;
+      NexusAudioService.instance.playSfx(NexusSfx.paper);
+      Navigator.of(context).pushReplacement(
+        buildNexusRoute(
+          ResumeGamePage(
+            saveState: activeState,
+            progressionService: widget.progressionService,
+            saveGameService: widget.saveGameService,
+            economyService: widget.economyService,
+            proceduralCaseService: widget.proceduralCaseService,
+            sessionService: widget.sessionService,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e, st) {
+      debugPrint('[CaseSelectionPage._resumePaused] $e\n$st');
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo leer la partida guardada. Inténtalo nuevamente.',
+          ),
+        ),
+      );
+    }
   }
 
   void _openStatistics() {
@@ -151,7 +271,33 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
                               );
                             }
 
+                            if (snapshot.hasError) {
+                              debugPrint(
+                                '[CaseSelectionPage] Error cargando expedientes: ${snapshot.error}',
+                              );
+                              return _ArchiveStateMessage(
+                                icon: Icons.warning_amber_rounded,
+                                accentColor: NexusColors.waxBright,
+                                title: 'No se pudieron cargar los expedientes',
+                                message:
+                                    'Ocurrió un problema al leer o preparar la campaña local. Tu progreso guardado permanece intacto.',
+                                actionLabel: 'Reintentar',
+                                onAction: _retryLoadCases,
+                              );
+                            }
+
                             final cases = snapshot.data ?? [];
+                            if (cases.isEmpty) {
+                              return _ArchiveStateMessage(
+                                icon: Icons.folder_off_outlined,
+                                accentColor: NexusColors.brassPrimary,
+                                title: 'Archivo sin expedientes disponibles',
+                                message:
+                                    'Aún no hay casos listos en este lote de investigación.',
+                                actionLabel: 'Generar expedientes',
+                                onAction: _retryLoadCases,
+                              );
+                            }
 
                             return _ArchiveBody(
                               cases: cases,
@@ -172,6 +318,69 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArchiveStateMessage extends StatelessWidget {
+  const _ArchiveStateMessage({
+    required this.icon,
+    required this.accentColor,
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final IconData icon;
+  final Color accentColor;
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: BrassCornerFrame(
+            backgroundColor: NexusColors.deskWalnut,
+            accentColor: accentColor,
+            padding: const EdgeInsets.all(22),
+            shadows: NexusTokens.shadowDossier,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 42, color: accentColor),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  style: NexusTokens.displayMedium.copyWith(fontSize: 18),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  style: NexusTokens.bodyPrimary,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: onAction,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(actionLabel),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -334,80 +543,77 @@ class _ArchiveBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final solvedCount = progress.completedCases.length;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-      children: [
-        // 1. Mesa Principal Ilustrada del Inspector y Accesos del Despacho
-        _HeroDetectiveDeskBanner(
-          rankTitle: _detectiveRank(solvedCount),
-          solvedCount: solvedCount,
-          totalCases: cases.length,
-          onOpenTutorial: onOpenTutorial,
-          onOpenStatistics: onOpenStatistics,
-          onOpenSettings: onOpenSettings,
-        ),
-        const SizedBox(height: 14),
-
-        // 2. Expediente en curso (si hay partida activa o pausada)
-        if (_hasPausedSession) ...[
-          _PausedDossierBanner(onResume: onResumePaused),
-          const SizedBox(height: 16),
-        ],
-
-        // 3. Divisor editorial de sección
-        Padding(
-          padding: const EdgeInsets.only(left: 2, bottom: 10),
-          child: Row(
-            children: [
-              Container(
-                width: 3,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: NexusColors.brassPrimary,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'EXPEDIENTES DE INVESTIGACIÓN',
-                  style: NexusTokens.sectionOverline,
-                ),
-              ),
-              Text(
-                '$solvedCount/${cases.length}',
-                style: NexusTokens.archivalCode.copyWith(
-                  color: NexusColors.textMuted,
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // 4. Tarjetas de expedientes como carpetas físicas de caso
-        ...cases.asMap().entries.map((entry) {
-          final index = entry.key;
-          final caseData = entry.value;
-          final isUnlocked = progressionService.isCaseUnlocked(
-            caseData,
-            allCases: cases,
-            index: index,
-          );
-          final caseProgress = progress.completedCases[caseData.id];
-          final isCompleted = caseProgress != null;
-          final stars = caseProgress?.starsEarned ?? 0;
-
-          return _DossierCaseCard(
-            index: index,
-            caseData: caseData,
-            isUnlocked: isUnlocked,
-            isCompleted: isCompleted,
-            starsEarned: stars,
-            onTap: isUnlocked ? () => onStartCase(caseData) : null,
-          );
-        }),
+    final headerItems = <Widget>[
+      _HeroDetectiveDeskBanner(
+        rankTitle: _detectiveRank(solvedCount),
+        solvedCount: solvedCount,
+        totalCases: cases.length,
+        onOpenTutorial: onOpenTutorial,
+        onOpenStatistics: onOpenStatistics,
+        onOpenSettings: onOpenSettings,
+      ),
+      const SizedBox(height: 14),
+      if (_hasPausedSession) ...[
+        _PausedDossierBanner(onResume: onResumePaused),
+        const SizedBox(height: 16),
       ],
+      Padding(
+        padding: const EdgeInsets.only(left: 2, bottom: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 3,
+              height: 14,
+              decoration: BoxDecoration(
+                color: NexusColors.brassPrimary,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'EXPEDIENTES DE INVESTIGACIÓN',
+                style: NexusTokens.sectionOverline,
+              ),
+            ),
+            Text(
+              '$solvedCount/${cases.length}',
+              style: NexusTokens.archivalCode.copyWith(
+                color: NexusColors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+      itemCount: headerItems.length + cases.length,
+      itemBuilder: (context, itemIndex) {
+        if (itemIndex < headerItems.length) {
+          return headerItems[itemIndex];
+        }
+        final index = itemIndex - headerItems.length;
+        final caseData = cases[index];
+        final isUnlocked = progressionService.isCaseUnlocked(
+          caseData,
+          allCases: cases,
+          index: index,
+        );
+        final caseProgress = progress.completedCases[caseData.id];
+        final isCompleted = caseProgress != null;
+        final stars = caseProgress?.starsEarned ?? 0;
+
+        return _DossierCaseCard(
+          index: index,
+          caseData: caseData,
+          isUnlocked: isUnlocked,
+          isCompleted: isCompleted,
+          starsEarned: stars,
+          onTap: isUnlocked ? () => onStartCase(caseData) : null,
+        );
+      },
     );
   }
 }
@@ -451,6 +657,7 @@ class _HeroDetectiveDeskBanner extends StatelessWidget {
                   'assets/game/illustrations/hero_detective_desk.jpg',
                   fit: BoxFit.cover,
                   alignment: const Alignment(0, 0.15),
+                  cacheWidth: 960,
                   errorBuilder: (_, _, _) => Container(color: NexusColors.deskCedar),
                 ),
                 Container(
@@ -749,6 +956,7 @@ class _DossierCaseCard extends StatelessWidget {
                         child: Image.asset(
                           artAsset,
                           fit: BoxFit.cover,
+                          cacheWidth: 260,
                           errorBuilder: (_, _, _) => Container(
                             color: NexusColors.deskCedar,
                           ),

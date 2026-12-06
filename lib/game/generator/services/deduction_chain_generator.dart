@@ -536,7 +536,8 @@ class DeductionChainGenerator {
         rules.add(BoardRuleData(
           id: 'rule_single_occupant_${z.id}',
           type: BoardRuleType.singleOccupantZone,
-          text: 'La zona $zName albergaba a una única persona durante la noche.',
+          text:
+              'La estancia «$zName» albergaba a una única persona durante la noche.',
           targetId: z.id,
         ));
       }

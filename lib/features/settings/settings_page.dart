@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/services/nexus_settings_service.dart';
@@ -91,11 +92,14 @@ class SettingsPage extends StatelessWidget {
                                     value: settings.sfxVolume,
                                     min: 0.05,
                                     max: 1.0,
-                                    onChanged: (v) => settingsService.update(
+                                    onChanged: (v) => settingsService.updateInMemory(
                                       settings.copyWith(sfxVolume: v),
                                     ),
-                                    onChangeEnd: (_) => NexusAudioService.instance
-                                        .playSfx(NexusSfx.select),
+                                    onChangeEnd: (_) {
+                                      settingsService.persistCurrent();
+                                      NexusAudioService.instance
+                                          .playSfx(NexusSfx.select);
+                                    },
                                   ),
                                 ),
                               ],
@@ -120,9 +124,11 @@ class SettingsPage extends StatelessWidget {
                                     value: settings.bgmVolume,
                                     min: 0.05,
                                     max: 1.0,
-                                    onChanged: (v) => settingsService.update(
+                                    onChanged: (v) => settingsService.updateInMemory(
                                       settings.copyWith(bgmVolume: v),
                                     ),
+                                    onChangeEnd: (_) =>
+                                        settingsService.persistCurrent(),
                                   ),
                                 ),
                               ],
@@ -164,55 +170,57 @@ class SettingsPage extends StatelessWidget {
                           ),
                         ),
 
-                        const SizedBox(height: 22),
+                        if (kDebugMode) ...[
+                          const SizedBox(height: 22),
 
-                        const Text(
-                          'ARCHIVO TÉCNICO',
-                          style: NexusTokens.sectionOverline,
-                        ),
-                        const SizedBox(height: 10),
-                        BrassCornerFrame(
-                          backgroundColor: NexusColors.deskWalnut,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: NexusColors.brassPrimary.withAlpha(28),
-                                  border: Border.all(color: NexusColors.brassBurnished),
+                          const Text(
+                            'ARCHIVO TÉCNICO',
+                            style: NexusTokens.sectionOverline,
+                          ),
+                          const SizedBox(height: 10),
+                          BrassCornerFrame(
+                            backgroundColor: NexusColors.deskWalnut,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: NexusColors.brassPrimary.withAlpha(28),
+                                    border: Border.all(color: NexusColors.brassBurnished),
+                                  ),
+                                  child: const Icon(
+                                    Icons.architecture_rounded,
+                                    color: NexusColors.brassBright,
+                                    size: 20,
+                                  ),
                                 ),
-                                child: const Icon(
-                                  Icons.architecture_rounded,
-                                  color: NexusColors.brassBright,
-                                  size: 20,
+                                title: Text(
+                                  'Catálogo Arquitectónico de Mobiliario',
+                                  style: NexusTokens.dossierTitle.copyWith(fontSize: 14),
                                 ),
+                                subtitle: const Text(
+                                  'Inspeccionar láminas de sprites y escala del plano',
+                                  style: NexusTokens.bodySecondary,
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: NexusColors.brassPrimary,
+                                ),
+                                onTap: () {
+                                  NexusAudioService.instance.playSfx(NexusSfx.paper);
+                                  Navigator.of(context).push(
+                                    buildNexusRoute(const AtlasPreviewWidget()),
+                                  );
+                                },
                               ),
-                              title: Text(
-                                'Catálogo Arquitectónico de Mobiliario',
-                                style: NexusTokens.dossierTitle.copyWith(fontSize: 14),
-                              ),
-                              subtitle: const Text(
-                                'Inspeccionar láminas de sprites y escala del plano',
-                                style: NexusTokens.bodySecondary,
-                              ),
-                              trailing: const Icon(
-                                Icons.chevron_right_rounded,
-                                color: NexusColors.brassPrimary,
-                              ),
-                              onTap: () {
-                                NexusAudioService.instance.playSfx(NexusSfx.paper);
-                                Navigator.of(context).push(
-                                  buildNexusRoute(const AtlasPreviewWidget()),
-                                );
-                              },
                             ),
                           ),
-                        ),
+                        ],
 
                         const SizedBox(height: 24),
                         Center(

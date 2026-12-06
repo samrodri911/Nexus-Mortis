@@ -384,6 +384,7 @@ class SuspectAvatarWidget extends StatelessWidget {
               child: Image.asset(
                 profile.portraitAsset,
                 fit: BoxFit.cover,
+                cacheWidth: (size * 3).round(),
                 errorBuilder: (_, _, _) => Center(
                   child: Text(
                     initial,

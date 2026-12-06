@@ -24,25 +24,26 @@ class PlayerProgress {
   final int totalStars;
   final Map<String, CaseProgress> completedCases;
 
-  /// Retorna una nueva instancia con las recompensas aplicadas.
+  /// Retorna una nueva instancia con las recompensas aplicadas, conservando siempre la mejor calificación.
   PlayerProgress copyWithCompletion({
     required String caseId,
     required int earnedCoins,
     required int earnedStars,
   }) {
     final newCases = Map<String, CaseProgress>.from(completedCases);
-    
-    // Si ya estaba completado, podríamos sobreescribir las estrellas si son más,
-    // pero por ahora simplificamos a guardarlo.
+    final prevStars = completedCases[caseId]?.starsEarned ?? 0;
+    final bestStars = earnedStars > prevStars ? earnedStars : prevStars;
+    final deltaStars = earnedStars > prevStars ? earnedStars - prevStars : 0;
+
     newCases[caseId] = CaseProgress(
       caseId: caseId,
       completed: true,
-      starsEarned: earnedStars,
+      starsEarned: bestStars,
     );
 
     return PlayerProgress(
       coins: coins + earnedCoins,
-      totalStars: totalStars + earnedStars,
+      totalStars: totalStars + deltaStars,
       completedCases: newCases,
     );
   }

@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:nexus_mortis/core/services/settings_storage.dart';
+import 'package:nexus_mortis/core/utils/runtime_env.dart';
+import 'package:nexus_mortis/data/local/storage_exception.dart';
 
 /// Modelo inmutable de preferencias audiovisuales y de experiencia del jugador.
 class NexusSettings {
@@ -63,47 +64,93 @@ class NexusSettings {
 
 /// Servicio local offline de preferencias de interfaz y audio.
 ///
-/// Persiste de forma atómica en un archivo JSON local sin alterar esquemas de Isar.
+/// Persiste en JSON atómico en plataformas nativas y en IndexedDB en Flutter Web,
+/// sin depender de `dart:io` en código compartido y reportando errores mediante
+/// [lastStorageError].
 class NexusSettingsService {
-  NexusSettingsService._();
+  NexusSettingsService._([
+    SettingsStorage? storage,
+    this._hasCustomStorage = false,
+  ]) : _storage = storage ?? createDefaultSettingsStorage();
 
   static final NexusSettingsService instance = NexusSettingsService._();
+
+  @visibleForTesting
+  factory NexusSettingsService.forTest({required SettingsStorage storage}) {
+    return NexusSettingsService._(storage, true);
+  }
+
+  final SettingsStorage _storage;
+  final bool _hasCustomStorage;
 
   final ValueNotifier<NexusSettings> notifier =
       ValueNotifier<NexusSettings>(const NexusSettings());
 
+  /// Último error de lectura/escritura ocurrido al persistir preferencias.
+  final ValueNotifier<String?> lastStorageError = ValueNotifier<String?>(null);
+
   NexusSettings get current => notifier.value;
 
-  bool get _isTestEnv =>
-      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+  Future<void> _writeChain = Future.value();
+
+  bool get _shouldSkipDisk => !_hasCustomStorage && !kIsWeb && isFlutterTestEnv;
+
+  void clearStorageError() {
+    lastStorageError.value = null;
+  }
 
   Future<void> initialize() async {
-    if (_isTestEnv) return;
+    if (_shouldSkipDisk) return;
+    await _writeChain;
     try {
-      final file = await _resolveFile();
-      if (await file.exists()) {
-        final raw = await file.readAsString();
+      final raw = await _storage.readRaw();
+      if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         notifier.value = NexusSettings.fromJson(decoded);
       }
-    } catch (_) {
-      // Fallback silencioso a valores por defecto
+      lastStorageError.value = null;
+    } on StorageException catch (e, st) {
+      debugPrint('[NexusSettingsService.initialize] $e\n$st');
+      lastStorageError.value = e.message;
+    } catch (e, st) {
+      debugPrint('[NexusSettingsService.initialize] Error leyendo preferencias: $e\n$st');
+      lastStorageError.value =
+          'La configuración guardada estaba dañada; se restauraron los valores por defecto.';
     }
   }
 
-  Future<void> update(NexusSettings newSettings) async {
+  /// Actualiza el estado reactivo en memoria de inmediato (ideal para sliders en arrastre)
+  /// sin saturar el almacenamiento en cada frame.
+  void updateInMemory(NexusSettings newSettings) {
     notifier.value = newSettings;
-    if (_isTestEnv) return;
-    try {
-      final file = await _resolveFile();
-      await file.writeAsString(jsonEncode(newSettings.toJson()));
-    } catch (_) {
-      // Ignorar fallos de E/S en entornos restringidos
-    }
   }
 
-  Future<File> _resolveFile() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/nexus_mortis_settings.json');
+  /// Persiste de forma serializada el estado actual.
+  Future<void> persistCurrent() => _enqueueWrite(notifier.value);
+
+  Future<void> update(NexusSettings newSettings) {
+    updateInMemory(newSettings);
+    return _enqueueWrite(newSettings);
   }
+
+  Future<void> _enqueueWrite(NexusSettings snapshot) {
+    if (_shouldSkipDisk) return Future.value();
+    final encoded = jsonEncode(snapshot.toJson());
+    _writeChain = _writeChain.then((_) async {
+      try {
+        await _storage.writeRaw(encoded);
+        lastStorageError.value = null;
+      } on StorageException catch (e, st) {
+        debugPrint('[NexusSettingsService._enqueueWrite] $e\n$st');
+        lastStorageError.value = e.message;
+      } catch (e, st) {
+        debugPrint('[NexusSettingsService._enqueueWrite] $e\n$st');
+        lastStorageError.value = 'No se pudo guardar la configuración local.';
+      }
+    });
+    return _writeChain;
+  }
+
+  /// Espera a que finalice cualquier escritura pendiente (útil en cierre o tests).
+  Future<void> flushWrites() => _writeChain;
 }

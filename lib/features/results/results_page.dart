@@ -26,12 +26,22 @@ class ResultsPage extends StatefulWidget {
 class _ResultsPageState extends State<ResultsPage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animController;
-  late final Animation<double> _headerFade;
-  late final Animation<double> _starsScale;
-  late final Animation<double> _metricsFade;
-  late final Animation<double> _rewardsScale;
-  late final Animation<double> _achievementsSlide;
-  late final Animation<double> _buttonFade;
+  late final CurvedAnimation _headerFade;
+  late final CurvedAnimation _starsScale;
+  late final CurvedAnimation _metricsFade;
+  late final CurvedAnimation _rewardsScale;
+  late final CurvedAnimation _achievementsSlide;
+  late final CurvedAnimation _buttonFade;
+  bool _playedAchievementSfx = false;
+
+  void _onAnimationProgress() {
+    if (!_playedAchievementSfx &&
+        widget.unlockedAchievements.isNotEmpty &&
+        _animController.value >= 0.72) {
+      _playedAchievementSfx = true;
+      NexusAudioService.instance.playSfx(NexusSfx.confirm);
+    }
+  }
 
   @override
   void initState() {
@@ -39,7 +49,7 @@ class _ResultsPageState extends State<ResultsPage>
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1350),
-    );
+    )..addListener(_onAnimationProgress);
 
     _headerFade = CurvedAnimation(
       parent: _animController,
@@ -71,6 +81,13 @@ class _ResultsPageState extends State<ResultsPage>
 
   @override
   void dispose() {
+    _animController.removeListener(_onAnimationProgress);
+    _headerFade.dispose();
+    _starsScale.dispose();
+    _metricsFade.dispose();
+    _rewardsScale.dispose();
+    _achievementsSlide.dispose();
+    _buttonFade.dispose();
     _animController.dispose();
     super.dispose();
   }
@@ -85,8 +102,16 @@ class _ResultsPageState extends State<ResultsPage>
   Widget build(BuildContext context) {
     final res = widget.result;
 
-    return Scaffold(
-      backgroundColor: NexusColors.deskMahogany,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          NexusAudioService.instance.playSfx(NexusSfx.paper);
+          widget.onContinue(context);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: NexusColors.deskMahogany,
       body: DeskAtmosphereBackground(
         child: SafeArea(
           child: Center(
@@ -372,7 +397,8 @@ class _ResultsPageState extends State<ResultsPage>
           ),
         ),
       ),
-    );
+    ),
+  );
   }
 }
 

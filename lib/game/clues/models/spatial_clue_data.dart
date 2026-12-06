@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:nexus_mortis/game/clues/models/clue_type.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_constraint.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_relation.dart';
@@ -162,7 +163,8 @@ class SpatialClueData {
           suspectId == other.suspectId &&
           relation == other.relation &&
           targetId == other.targetId &&
-          type == other.type;
+          type == other.type &&
+          listEquals(constraints, other.constraints);
 
   @override
   int get hashCode =>
@@ -171,5 +173,6 @@ class SpatialClueData {
       suspectId.hashCode ^
       relation.hashCode ^
       targetId.hashCode ^
-      type.hashCode;
+      type.hashCode ^
+      Object.hashAll(constraints);
 }

@@ -113,18 +113,18 @@ class DecorationCatalog {
       defaultScaleRatio: 0.74,
     ));
 
-    // 3. Mansión Clásica / Salón / Comedor (furniture_lounge)
+    // 3. Mansión Clásica / Salón / Comedor (furniture_library — perspectiva 3/4 frontal coherente)
     register(const DecorationCatalogEntry(
       id: 'obj_sillon',
-      atlasId: 'furniture_lounge',
-      regionName: 'lounge_07',
+      atlasId: 'furniture_library',
+      regionName: 'library_13',
       category: 'armchair',
       defaultScaleRatio: 0.72,
     ));
     register(const DecorationCatalogEntry(
       id: 'obj_aparador',
-      atlasId: 'furniture_lounge',
-      regionName: 'lounge_20',
+      atlasId: 'furniture_library',
+      regionName: 'library_24',
       category: 'sideboard',
       defaultScaleRatio: 0.75,
     ));

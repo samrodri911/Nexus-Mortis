@@ -27,12 +27,10 @@ class ZoneLegendWidget extends StatefulWidget {
 class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
   final ScrollController _scrollController = ScrollController();
   final Map<String, GlobalKey> _tabKeys = {};
-  String? _activeZoneId;
 
   @override
   void initState() {
     super.initState();
-    _activeZoneId = widget.selectedZoneId;
     _updateKeys();
   }
 
@@ -43,7 +41,6 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
       _updateKeys();
     }
     if (widget.selectedZoneId != oldWidget.selectedZoneId) {
-      _activeZoneId = widget.selectedZoneId;
       _scrollToActiveTab();
     }
   }
@@ -55,7 +52,7 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
   }
 
   void _scrollToActiveTab() {
-    final activeId = _activeZoneId;
+    final activeId = widget.selectedZoneId;
     if (activeId == null) return;
 
     final key = _tabKeys[activeId];
@@ -77,15 +74,7 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
 
   void _onTabTapped(String zoneId) {
     NexusAudioService.instance.playSfx(NexusSfx.select);
-    setState(() {
-      _activeZoneId = (_activeZoneId == zoneId) ? null : zoneId;
-    });
-
     widget.onZoneSelected?.call(zoneId);
-
-    if (_activeZoneId != null) {
-      _scrollToActiveTab();
-    }
   }
 
   @override
@@ -118,7 +107,7 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
             final zone = widget.zones[index];
             final theme = ZoneVisualTheme.fromZoneName(zone.name, index);
             final accent = theme.accentColor;
-            final isSelected = _activeZoneId == zone.id;
+            final isSelected = widget.selectedZoneId == zone.id;
             final key = _tabKeys[zone.id];
 
             return Padding(

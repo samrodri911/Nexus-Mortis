@@ -19,6 +19,7 @@ class AtlasManager {
 
   final Map<String, LoadedAtlas> _loadedAtlases = {};
   final Map<String, Future<LoadedAtlas>> _loadingFutures = {};
+  int _generation = 0;
 
   /// Carga y cachea un atlas de texturas a partir de su definición.
   /// Si el atlas ya está cargado o en proceso de carga, reutiliza la instancia existente.
@@ -31,11 +32,16 @@ class AtlasManager {
       return _loadingFutures[definition.id]!;
     }
 
+    final requestGen = _generation;
     final future = _loadAtlasInternal(definition);
     _loadingFutures[definition.id] = future;
 
     try {
       final loaded = await future;
+      if (requestGen != _generation) {
+        loaded.dispose();
+        return loaded;
+      }
       _loadedAtlases[definition.id] = loaded;
       return loaded;
     } finally {
@@ -50,11 +56,15 @@ class AtlasManager {
       byteData.lengthInBytes,
     );
     final codec = await ui.instantiateImageCodec(uint8List);
-    final frameInfo = await codec.getNextFrame();
-    return LoadedAtlas(
-      definition: definition,
-      image: frameInfo.image,
-    );
+    try {
+      final frameInfo = await codec.getNextFrame();
+      return LoadedAtlas(
+        definition: definition,
+        image: frameInfo.image,
+      );
+    } finally {
+      codec.dispose();
+    }
   }
 
   /// Retorna un atlas cargado previamente por su ID, o null si no ha sido cargado.
@@ -71,6 +81,9 @@ class AtlasManager {
     _loadedAtlases[loadedAtlas.definition.id] = loadedAtlas;
   }
 
+  /// Número de atlas actualmente cargados en memoria (O(1)).
+  int get loadedAtlasCount => _loadedAtlases.length;
+
   /// Verifica si un atlas específico ya está cargado en memoria.
   bool isLoaded(String atlasId) => _loadedAtlases.containsKey(atlasId);
 
@@ -86,8 +99,12 @@ class AtlasManager {
     return _loadedAtlases[atlasId]?.validate();
   }
 
-  /// Limpia la caché de atlas cargados.
+  /// Limpia la caché de atlas cargados liberando sus imágenes de GPU.
   void clear() {
+    _generation++;
+    for (final loaded in _loadedAtlases.values) {
+      loaded.dispose();
+    }
     _loadedAtlases.clear();
     _loadingFutures.clear();
   }

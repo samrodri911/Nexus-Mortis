@@ -45,6 +45,16 @@ class LoadedAtlas {
   /// Caché interna de sprites de Flame ya instanciados.
   final Map<String, Sprite> _spriteCache = {};
 
+  bool _disposed = false;
+
+  /// Libera los recursos de imagen en GPU asociados a este atlas.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _spriteCache.clear();
+    image.dispose();
+  }
+
   /// Obtiene o instancia el [Sprite] de Flame correspondiente a una región.
   /// Retorna null si la región no existe en la definición del atlas.
   Sprite? getSprite(String regionName) {

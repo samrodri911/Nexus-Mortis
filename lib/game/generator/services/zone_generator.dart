@@ -60,7 +60,54 @@ class ZoneGenerator {
       }
     }
 
+    // Fusionar zonas huérfanas de 1 sola celda en una zona ortogonal adyacente
+    // para garantizar que cada estancia tenga al menos 2 celdas habitables.
+    bool mergedAny = true;
+    while (mergedAny) {
+      mergedAny = false;
+      final zoneCells = <int, List<CellPosition>>{};
+      for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < cols; c++) {
+          final id = grid[r][c];
+          if (id != null) {
+            zoneCells.putIfAbsent(id, () => []).add(CellPosition(r, c));
+          }
+        }
+      }
+      if (zoneCells.length <= 1) break;
+
+      for (final entry in zoneCells.entries) {
+        if (entry.value.length != 1) continue;
+        final pos = entry.value.first;
+        final adjIds = <int>{
+          if (pos.row > 0 && grid[pos.row - 1][pos.col] != null && grid[pos.row - 1][pos.col] != entry.key)
+            grid[pos.row - 1][pos.col]!,
+          if (pos.row < rows - 1 && grid[pos.row + 1][pos.col] != null && grid[pos.row + 1][pos.col] != entry.key)
+            grid[pos.row + 1][pos.col]!,
+          if (pos.col > 0 && grid[pos.row][pos.col - 1] != null && grid[pos.row][pos.col - 1] != entry.key)
+            grid[pos.row][pos.col - 1]!,
+          if (pos.col < cols - 1 && grid[pos.row][pos.col + 1] != null && grid[pos.row][pos.col + 1] != entry.key)
+            grid[pos.row][pos.col + 1]!,
+        };
+        if (adjIds.isEmpty) continue;
+
+        int targetId = adjIds.first;
+        int bestSize = zoneCells[targetId]!.length;
+        for (final cand in adjIds.skip(1)) {
+          final len = zoneCells[cand]!.length;
+          if (len < bestSize) {
+            bestSize = len;
+            targetId = cand;
+          }
+        }
+        grid[pos.row][pos.col] = targetId;
+        mergedAny = true;
+        break;
+      }
+    }
+
     final zones = <ZoneData>[];
+    int outIdx = 0;
     for (int i = 0; i < targetZones; i++) {
       final cells = <CellPosition>[];
       for (int r = 0; r < rows; r++) {
@@ -71,7 +118,8 @@ class ZoneGenerator {
         }
       }
       if (cells.isNotEmpty) {
-        zones.add(ZoneData(id: 'z$i', name: 'Zona ${i + 1}', cells: cells));
+        zones.add(ZoneData(id: 'z$outIdx', name: 'Zona ${outIdx + 1}', cells: cells));
+        outIdx++;
       }
     }
     return zones;

@@ -1,9 +1,12 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:nexus_mortis/core/services/nexus_settings_service.dart';
+import 'package:nexus_mortis/core/utils/runtime_env.dart';
 
 /// Tipos de efectos de sonido artesanales de investigación.
 enum NexusSfx {
@@ -19,98 +22,375 @@ enum NexusSfx {
   final String assetPath;
 }
 
+/// Contrato mínimo sobre un reproductor de audio para aislar `just_audio` en tests.
+@visibleForTesting
+abstract class NexusAudioPlayerHandle {
+  bool get playing;
+  bool get hasAudioSource;
+
+  Future<void> setAsset(String assetPath);
+  Future<void> setLoopMode(LoopMode mode);
+  Future<void> setVolume(double volume);
+  Future<void> seek(Duration position);
+  Future<void> play();
+  Future<void> pause();
+  Future<void> dispose();
+}
+
+class _JustAudioPlayerHandle implements NexusAudioPlayerHandle {
+  _JustAudioPlayerHandle() : _player = AudioPlayer();
+
+  final AudioPlayer _player;
+
+  @override
+  bool get playing => _player.playing;
+
+  @override
+  bool get hasAudioSource => _player.audioSource != null;
+
+  @override
+  Future<void> setAsset(String assetPath) => _player.setAsset(assetPath);
+
+  @override
+  Future<void> setLoopMode(LoopMode mode) => _player.setLoopMode(mode);
+
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
+
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> dispose() => _player.dispose();
+}
+
 /// Servicio centralizado de ambientación sonora y feedback háptico mediante Just Audio.
 ///
-/// Opera 100% offline y se desactiva de forma transparente durante tests unitarios.
-class NexusAudioService {
-  NexusAudioService._() {
-    NexusSettingsService.instance.notifier.addListener(_syncWithSettings);
+/// Opera 100% offline, maneja políticas de autoplay en navegadores reintentando
+/// automáticamente tras el primer gesto del usuario, gestiona suspensión en pestañas
+/// ocultas y se desactiva de forma transparente durante tests unitarios por defecto.
+class NexusAudioService with WidgetsBindingObserver {
+  NexusAudioService._(
+    this._playerFactory,
+    this._settingsService,
+    this._isWeb,
+    this._forceActiveInTests,
+  ) {
+    _settingsService.notifier.addListener(_syncWithSettings);
   }
 
-  static final NexusAudioService instance = NexusAudioService._();
+  static final NexusAudioService instance = NexusAudioService._(
+    _JustAudioPlayerHandle.new,
+    NexusSettingsService.instance,
+    kIsWeb,
+    false,
+  );
 
-  static const String _bgmAsset = 'assets/game/audio/bgm_investigation.wav';
+  @visibleForTesting
+  factory NexusAudioService.forTest({
+    required NexusAudioPlayerHandle Function() playerFactory,
+    required NexusSettingsService settingsService,
+    bool isWeb = false,
+  }) {
+    return NexusAudioService._(
+      playerFactory,
+      settingsService,
+      isWeb,
+      true,
+    );
+  }
 
-  final Map<NexusSfx, AudioPlayer> _sfxPlayers = {};
-  AudioPlayer? _bgmPlayer;
+  static const String _bgmAsset = 'assets/game/audio/bgm_investigation.m4a';
+
+  final NexusAudioPlayerHandle Function() _playerFactory;
+  final NexusSettingsService _settingsService;
+  final bool _isWeb;
+  final bool _forceActiveInTests;
+
+  final Map<NexusSfx, NexusAudioPlayerHandle> _sfxPlayers = {};
+  final Map<NexusSfx, Future<NexusAudioPlayerHandle?>> _loadingSfx = {};
+  NexusAudioPlayerHandle? _bgmPlayer;
   bool _bgmActive = false;
+  bool _pausedByLifecycle = false;
+  bool _bgmPendingUnlock = false;
+  bool _observerRegistered = false;
+  bool _pointerRouteRegistered = false;
+  int _bgmOpToken = 0;
 
-  bool get _isTestEnv =>
-      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+  @visibleForTesting
+  bool get isBgmPendingUnlock => _bgmPendingUnlock;
 
-  Future<void> playSfx(NexusSfx sfx, {bool haptic = true}) async {
-    final settings = NexusSettingsService.instance.current;
+  bool get _skipAudio => !_forceActiveInTests && !_isWeb && isFlutterTestEnv;
 
-    if (haptic && settings.hapticsEnabled && !_isTestEnv) {
-      _triggerHaptic(sfx);
-    }
-
-    if (!settings.sfxEnabled || settings.sfxVolume <= 0.01 || _isTestEnv) {
-      return;
-    }
-
+  void _ensureLifecycleObserver() {
+    if (_observerRegistered || _skipAudio) return;
     try {
-      var player = _sfxPlayers[sfx];
-      if (player == null) {
-        player = AudioPlayer();
-        await player.setAsset(sfx.assetPath);
-        _sfxPlayers[sfx] = player;
-      } else {
-        await player.pause();
-        await player.seek(Duration.zero);
-      }
-      await player.setVolume(settings.sfxVolume.clamp(0.0, 1.0));
-      // No bloqueamos el hilo de UI esperando el final del audio
-      // ignore: unawaited_futures
-      player.play();
-    } catch (_) {
-      // Fallback silencioso si el dispositivo no dispone de salida de audio
+      WidgetsBinding.instance.addObserver(this);
+      _observerRegistered = true;
+    } catch (_) {}
+  }
+
+  void _armAutoplayUnlock() {
+    if (!_bgmActive) return;
+    _bgmPendingUnlock = true;
+    if (_pointerRouteRegistered || _skipAudio) return;
+    try {
+      GestureBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointerEvent);
+      _pointerRouteRegistered = true;
+    } catch (_) {}
+  }
+
+  void _disarmAutoplayUnlock() {
+    _bgmPendingUnlock = false;
+    if (!_pointerRouteRegistered) return;
+    try {
+      GestureBinding.instance.pointerRouter
+          .removeGlobalRoute(_onGlobalPointerEvent);
+    } catch (_) {}
+    _pointerRouteRegistered = false;
+  }
+
+  void _onGlobalPointerEvent(PointerEvent event) {
+    if (event is PointerDownEvent) {
+      notifyUserGesture();
     }
   }
 
-  Future<void> startInvestigationAmbience() async {
-    _bgmActive = true;
-    if (_isTestEnv) return;
-    final settings = NexusSettingsService.instance.current;
-    if (!settings.bgmEnabled || settings.bgmVolume <= 0.01) return;
-
-    try {
-      _bgmPlayer ??= AudioPlayer();
-      if (_bgmPlayer!.audioSource == null) {
-        await _bgmPlayer!.setAsset(_bgmAsset);
-        await _bgmPlayer!.setLoopMode(LoopMode.one);
-      }
-      await _bgmPlayer!.setVolume(settings.bgmVolume.clamp(0.0, 1.0));
-      if (!_bgmPlayer!.playing) {
-        // ignore: unawaited_futures
-        _bgmPlayer!.play();
-      }
-    } catch (_) {
-      // Fallback silencioso
+  /// Reintenta iniciar la ambientación musical cuando el navegador la bloqueó por
+  /// política de autoplay y el usuario acaba de realizar una interacción válida.
+  @visibleForTesting
+  void notifyUserGesture() {
+    if (!_bgmPendingUnlock) return;
+    _disarmAutoplayUnlock();
+    final settings = _settingsService.current;
+    if (_bgmActive && settings.bgmEnabled && settings.bgmVolume > 0.01) {
+      unawaited(startInvestigationAmbience());
     }
   }
 
-  Future<void> stopInvestigationAmbience() async {
-    _bgmActive = false;
-    if (_isTestEnv) return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_skipAudio) return;
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _disarmAutoplayUnlock();
+      if (_bgmActive && (_bgmPlayer?.playing ?? false)) {
+        _pausedByLifecycle = true;
+        _bgmOpToken++;
+        unawaited(_pauseBgmSafe());
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      if (_pausedByLifecycle) {
+        _pausedByLifecycle = false;
+        final settings = _settingsService.current;
+        if (_bgmActive && settings.bgmEnabled && settings.bgmVolume > 0.01) {
+          unawaited(startInvestigationAmbience());
+        }
+      }
+    }
+  }
+
+  Future<void> _pauseBgmSafe() async {
     try {
       await _bgmPlayer?.pause();
     } catch (_) {}
   }
 
-  void _syncWithSettings() {
-    if (_isTestEnv) return;
-    final settings = NexusSettingsService.instance.current;
+  void _startPlaybackSafely(
+    NexusAudioPlayerHandle player, {
+    required bool isBgm,
+  }) {
     try {
-      if (_bgmPlayer != null) {
-        _bgmPlayer!.setVolume(settings.bgmVolume.clamp(0.0, 1.0));
-        if (!settings.bgmEnabled && _bgmPlayer!.playing) {
-          _bgmPlayer!.pause();
-        } else if (settings.bgmEnabled && _bgmActive && !_bgmPlayer!.playing) {
-          startInvestigationAmbience();
+      final playFuture = player.play();
+      unawaited(
+        playFuture.catchError((Object e, StackTrace st) {
+          if (kDebugMode) {
+            debugPrint('[NexusAudioService] play() rechazado: $e');
+          }
+          if (isBgm &&
+              _isWeb &&
+              _bgmActive &&
+              _settingsService.current.bgmEnabled &&
+              _settingsService.current.bgmVolume > 0.01) {
+            _armAutoplayUnlock();
+          }
+        }),
+      );
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[NexusAudioService] Error síncrono en play(): $e');
+      }
+      if (isBgm &&
+          _isWeb &&
+          _bgmActive &&
+          _settingsService.current.bgmEnabled &&
+          _settingsService.current.bgmVolume > 0.01) {
+        _armAutoplayUnlock();
+      }
+    }
+  }
+
+  Future<NexusAudioPlayerHandle?> _acquireSfxPlayer(NexusSfx sfx) {
+    final existing = _sfxPlayers[sfx];
+    if (existing != null) return Future.value(existing);
+    final inflight = _loadingSfx[sfx];
+    if (inflight != null) return inflight;
+
+    final future = () async {
+      NexusAudioPlayerHandle? player;
+      try {
+        player = _playerFactory();
+        await player.setAsset(sfx.assetPath);
+        _sfxPlayers[sfx] = player;
+        return player;
+      } catch (_) {
+        await player?.dispose();
+        return null;
+      } finally {
+        _loadingSfx.remove(sfx);
+      }
+    }();
+
+    _loadingSfx[sfx] = future;
+    return future;
+  }
+
+  Future<void> playSfx(NexusSfx sfx, {bool haptic = true}) async {
+    final settings = _settingsService.current;
+
+    if (!_isWeb && haptic && settings.hapticsEnabled && !_skipAudio) {
+      _triggerHaptic(sfx);
+    }
+
+    if (_isWeb && _bgmPendingUnlock) {
+      notifyUserGesture();
+    }
+
+    if (!settings.sfxEnabled || settings.sfxVolume <= 0.01 || _skipAudio) {
+      return;
+    }
+
+    _ensureLifecycleObserver();
+
+    try {
+      final player = await _acquireSfxPlayer(sfx);
+      if (player == null) return;
+      if (player.playing) {
+        await player.pause();
+      }
+      await player.seek(Duration.zero);
+      await player.setVolume(settings.sfxVolume.clamp(0.0, 1.0));
+      _startPlaybackSafely(player, isBgm: false);
+    } catch (_) {
+      // Fallback silencioso si el dispositivo no dispone de salida de audio o aborta reproducción rápida
+    }
+  }
+
+  Future<void> startInvestigationAmbience() async {
+    _bgmActive = true;
+    _pausedByLifecycle = false;
+    final token = ++_bgmOpToken;
+    if (_skipAudio) return;
+    _ensureLifecycleObserver();
+
+    final settings = _settingsService.current;
+    if (!settings.bgmEnabled || settings.bgmVolume <= 0.01) {
+      _disarmAutoplayUnlock();
+      return;
+    }
+
+    try {
+      _bgmPlayer ??= _playerFactory();
+      if (!_bgmPlayer!.hasAudioSource) {
+        await _bgmPlayer!.setAsset(_bgmAsset);
+        if (!_bgmActive || token != _bgmOpToken) return;
+        await _bgmPlayer!.setLoopMode(LoopMode.one);
+        if (!_bgmActive || token != _bgmOpToken) return;
+      }
+      await _bgmPlayer!.setVolume(settings.bgmVolume.clamp(0.0, 1.0));
+      if (!_bgmActive ||
+          token != _bgmOpToken ||
+          !_settingsService.current.bgmEnabled) {
+        return;
+      }
+      if (!_bgmPlayer!.playing) {
+        _startPlaybackSafely(_bgmPlayer!, isBgm: true);
+      }
+    } catch (_) {
+      if (_isWeb && _bgmActive && _settingsService.current.bgmEnabled) {
+        _armAutoplayUnlock();
+      }
+    }
+  }
+
+  Future<void> stopInvestigationAmbience() async {
+    _bgmActive = false;
+    _pausedByLifecycle = false;
+    _disarmAutoplayUnlock();
+    _bgmOpToken++;
+    if (_skipAudio) return;
+    await _pauseBgmSafe();
+  }
+
+  void _syncWithSettings() {
+    if (_skipAudio) return;
+    final settings = _settingsService.current;
+    try {
+      if (settings.bgmEnabled && settings.bgmVolume > 0.01) {
+        if (_bgmPlayer != null) {
+          unawaited(
+            _bgmPlayer!
+                .setVolume(settings.bgmVolume.clamp(0.0, 1.0))
+                .catchError((_) {}),
+          );
+          if (_bgmActive && !_bgmPlayer!.playing) {
+            unawaited(startInvestigationAmbience());
+          }
+        } else if (_bgmActive) {
+          unawaited(startInvestigationAmbience());
+        }
+      } else {
+        _disarmAutoplayUnlock();
+        if (_bgmPlayer != null && _bgmPlayer!.playing) {
+          _bgmOpToken++;
+          unawaited(_pauseBgmSafe());
         }
       }
     } catch (_) {}
+  }
+
+  /// Libera reproductores y observadores registrados.
+  Future<void> dispose() async {
+    _bgmActive = false;
+    _pausedByLifecycle = false;
+    _disarmAutoplayUnlock();
+    _bgmOpToken++;
+    _settingsService.notifier.removeListener(_syncWithSettings);
+    if (_observerRegistered) {
+      try {
+        WidgetsBinding.instance.removeObserver(this);
+      } catch (_) {}
+      _observerRegistered = false;
+    }
+    try {
+      await _bgmPlayer?.dispose();
+    } catch (_) {}
+    _bgmPlayer = null;
+    for (final p in _sfxPlayers.values) {
+      try {
+        await p.dispose();
+      } catch (_) {}
+    }
+    _sfxPlayers.clear();
+    _loadingSfx.clear();
   }
 
   void _triggerHaptic(NexusSfx sfx) {

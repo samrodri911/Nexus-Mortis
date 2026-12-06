@@ -88,12 +88,18 @@ class AchievementService {
           break;
 
         case AchievementConditionType.campaignComplete:
-          final campaignIds = effectiveCampaignCases.map((c) => c.id).toSet();
-          final completedCampaignIds = playerProgress.completedCases.keys
-              .where((id) => campaignIds.contains(id))
-              .toSet();
-          currentVal = completedCampaignIds.length;
-          isMet = campaignIds.isNotEmpty && completedCampaignIds.length == campaignIds.length;
+          if (effectiveCampaignCases.isNotEmpty) {
+            final campaignIds = effectiveCampaignCases.map((c) => c.id).toSet();
+            final completedCampaignIds = playerProgress.completedCases.keys
+                .where((id) => campaignIds.contains(id))
+                .toSet();
+            currentVal = completedCampaignIds.length;
+            isMet = completedCampaignIds.length == campaignIds.length;
+          } else {
+            // En campaña continua, completar el primer volumen de 10 expedientes desbloquea el hito.
+            currentVal = playerProgress.completedCases.length;
+            isMet = currentVal >= 10;
+          }
           break;
 
         case AchievementConditionType.proceduralSolved:
