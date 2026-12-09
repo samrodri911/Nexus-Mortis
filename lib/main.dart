@@ -279,6 +279,14 @@ class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
                   ? Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        Image.asset(
+                          'assets/game/illustrations/nexus_mortis_logo.png',
+                          width: 148,
+                          height: 148,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                        const SizedBox(height: 12),
                         const CircularProgressIndicator(
                           color: NexusColors.brassPrimary,
                         ),

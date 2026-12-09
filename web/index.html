@@ -77,43 +77,19 @@
       pointer-events: none;
     }
 
-    .nexus-seal {
-      width: 72px;
-      height: 72px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, #B83232 0%, #9B2323 68%, #6D1414 100%);
-      border: 2.5px solid #CFA75B;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), inset 0 1px 4px rgba(255, 226, 175, 0.25);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-bottom: 20px;
-      animation: nexus-pulse 1.8s ease-in-out infinite;
-    }
-
-    .nexus-seal svg {
-      width: 34px;
-      height: 34px;
-      stroke: #F2D79A;
-      fill: none;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .nexus-title {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 700;
-      letter-spacing: 3.5px;
-      color: #CFA75B;
-      text-transform: uppercase;
+    .nexus-logo {
+      width: 156px;
+      height: 156px;
+      border-radius: 18px;
+      object-fit: contain;
+      margin-bottom: 12px;
+      animation: nexus-pulse 2.2s ease-in-out infinite;
     }
 
     .nexus-rule {
-      width: 96px;
+      width: 112px;
       height: 1px;
-      margin: 12px auto;
+      margin: 10px auto 12px;
       background: linear-gradient(90deg, transparent, #8F6D36, transparent);
     }
 
@@ -128,24 +104,18 @@
     @keyframes nexus-pulse {
       0%, 100% {
         transform: scale(1);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 0 0 rgba(207, 167, 91, 0.22);
+        opacity: 0.96;
       }
       50% {
-        transform: scale(1.03);
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 0 10px rgba(207, 167, 91, 0);
+        transform: scale(1.025);
+        opacity: 1;
       }
     }
   </style>
 </head>
 <body>
   <div id="nexus-loader" aria-label="Cargando Nexus Mortis">
-    <div class="nexus-seal" aria-hidden="true">
-      <svg viewBox="0 0 24 24">
-        <circle cx="11" cy="11" r="6.5"></circle>
-        <line x1="15.8" y1="15.8" x2="20.5" y2="20.5"></line>
-      </svg>
-    </div>
-    <h1 class="nexus-title">NEXUS MORTIS</h1>
+    <img class="nexus-logo" src="icons/Icon-192.png" alt="Nexus Mortis" width="156" height="156">
     <div class="nexus-rule"></div>
     <p class="nexus-subtitle">Abriendo archivo de investigación...</p>
     <div id="nexus-loader-fallback" style="display:none;margin-top:18px;max-width:320px;">

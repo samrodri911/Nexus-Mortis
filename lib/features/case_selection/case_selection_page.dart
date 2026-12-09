@@ -412,17 +412,29 @@ class _BureauHeader extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
+            width: 32,
+            height: 32,
+            decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              color: NexusColors.waxCrimson,
-              border: Border.all(color: NexusColors.brassBright, width: 1.3),
+              color: NexusColors.deskMahogany,
             ),
-            child: const Icon(
-              Icons.search_rounded,
-              color: NexusColors.brassBright,
-              size: 16,
+            clipBehavior: Clip.antiAlias,
+            child: Image.asset(
+              'assets/game/illustrations/nexus_mortis_emblem.png',
+              fit: BoxFit.cover,
+              cacheWidth: 96,
+              errorBuilder: (_, _, _) => Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: NexusColors.waxCrimson,
+                  border: Border.all(color: NexusColors.brassBright, width: 1.3),
+                ),
+                child: const Icon(
+                  Icons.search_rounded,
+                  color: NexusColors.brassBright,
+                  size: 16,
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 8),
