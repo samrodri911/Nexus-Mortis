@@ -167,8 +167,8 @@ void main() {
       await tester.pumpWidget(widget);
       await tester.pumpAndSettle();
 
-      // PlayerProgress.empty() tiene 500 monedas
-      expect(find.text('500'), findsOneWidget);
+      // PlayerProgress.empty() tiene 200 monedas iniciales
+      expect(find.text('200'), findsOneWidget);
     });
 
     testWidgets('NO muestra banner de sesión pausada cuando no hay sesión activa', (tester) async {

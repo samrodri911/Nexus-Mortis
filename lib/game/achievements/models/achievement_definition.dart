@@ -9,6 +9,7 @@ class AchievementDefinition {
     required this.iconName,
     required this.conditionType,
     this.targetValue = 1,
+    this.rewardCoins = 0,
   });
 
   final String id;
@@ -17,4 +18,5 @@ class AchievementDefinition {
   final String iconName;
   final AchievementConditionType conditionType;
   final int targetValue;
+  final int rewardCoins;
 }

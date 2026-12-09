@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/core/services/nexus_settings_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 
 /// Manual de campo interactivo que explica las reglas de deducción espacial de Nexus Mortis.
 class TutorialPage extends StatefulWidget {
-  const TutorialPage({super.key});
+  const TutorialPage({
+    super.key,
+    this.onStartInteractiveGuide,
+  });
+
+  /// Callback opcional cuando se abre desde una partida activa para lanzar la
+  /// guía interactiva de inmediato sin alterar el tablero ni el progreso.
+  final VoidCallback? onStartInteractiveGuide;
 
   @override
   State<TutorialPage> createState() => _TutorialPageState();
@@ -26,8 +35,9 @@ class _TutorialPageState extends State<TutorialPage> {
           'Cada escena del crimen es un plano visto desde arriba dividido en habitaciones delimitadas por muros continuos.',
       bullets: [
         'Como máximo una persona ocupa cada fila y cada columna del plano (regla fundamental de deducción).',
-        'Los muebles fijos (camas, escritorios, libreros, fuentes) bloquean su celda y sirven como puntos de referencia.',
-        'Los márgenes del plano indican los puntos cardinales: Norte (arriba), Sur (abajo), Oeste (izquierda) y Este (derecha).',
+        'Los muebles fijos bloquean su celda y sirven de referencia. Toca cualquier mueble en el plano para ver su nombre exacto.',
+        'La leyenda de estancias permite tocar una habitación para iluminarla sobre el plano y verificar sus límites.',
+        'Los márgenes indican los puntos cardinales: Norte (arriba), Sur (abajo), Oeste (izquierda) y Este (derecha).',
       ],
     ),
     _ManualChapter(
@@ -36,11 +46,12 @@ class _TutorialPageState extends State<TutorialPage> {
       icon: Icons.menu_book_rounded,
       accent: NexusColors.tealBright,
       summary:
-          'Cada sospechoso posee una tarjeta de declaración verificada. Analiza sus relaciones espaciales con rigor:',
+          'Abre «PISTAS» abajo para consultar la PISTA GENERAL del caso y las declaraciones de cada sospechoso. Toca cualquier tarjeta para tacharla como revisada.',
       bullets: [
-        '«Junto a X»: Celda adyacente ortogonalmente (arriba, abajo, izquierda o derecha) o «En diagonal junto a X».',
-        '«Al norte / sur / este / oeste de X»: En esa dirección pero compartiendo la misma columna o fila exacta.',
-        '«En una fila más al norte / columna más al este que X»: En cualquier celda de ese semiplano del tablero.',
+        '«PISTA GENERAL»: Regla global obligatoria de la escena (por ejemplo, habitaciones sin nadie o máximo de ocupantes).',
+        '«Junto a X» / «En diagonal junto a X»: Casilla vecina ortogonal o diagonal inmediata.',
+        '«Al norte / sur / este / oeste de X»: En esa dirección y misma columna o fila, a cualquier distancia; «Inmediatamente al...»: en la casilla contigua exacta (distancia 1).',
+        'Pistas negativas y comparativas («no estaba en...», «en la misma fila/columna que...», «estancia distinta a la de...»): descartan zonas o ejes completos.',
       ],
     ),
     _ManualChapter(
@@ -49,11 +60,12 @@ class _TutorialPageState extends State<TutorialPage> {
       icon: Icons.edit_note_rounded,
       accent: NexusColors.prussianBright,
       summary:
-          'Utiliza tus instrumentos de mesa para acotar dónde pudo estar cada implicado:',
+          'Anota hipótesis sin miedo a equivocarte: corregir marcas o levantar sellos nunca penaliza tu puntuación.',
       bullets: [
-        'Selecciona un sospechoso arriba y usa «Posible» para anotar sus celdas candidatas.',
-        'Usa «X (Descartar)» para tachar en tinta carmín las celdas donde nadie pudo estar.',
-        'Cuando un sospechoso tenga 1 única celda posible, pulsa «✓ Confirmar» para estampar su medallón y trazar Auto-X en su fila y columna.',
+        'Selecciona un sospechoso arriba (tocarlo de nuevo deselecciona) y usa «Posible» para anotar una o varias celdas, incluso compartiendo celda entre varios sospechosos.',
+        '«X» manual (tinta carmesí): borra candidatos existentes en esa celda y bloquea nuevos hasta quitarla; «Deshacer» y «Limpiar» permiten corregir.',
+        'Cuando un sospechoso tenga 1 única celda candidata, pulsa «Confirmar» para sellar su medallón y trazar «Auto-X» en grafito en su fila y columna.',
+        'Diferencia clave: la Auto-X oculta temporalmente notas de otros sospechosos; si pulsas «Deshacer» en Confirmación, el sello se levanta gratis y tus notas vuelven.',
       ],
     ),
     _ManualChapter(
@@ -62,11 +74,24 @@ class _TutorialPageState extends State<TutorialPage> {
       icon: Icons.gavel_rounded,
       accent: NexusColors.waxBright,
       summary:
-          'Posicionar a todas las personas es solo la primera mitad: debes descubrir al culpable.',
+          'Posicionar a todas las personas (incluida la Víctima) es la primera mitad; luego deberás acusar al culpable.',
       bullets: [
-        'La tarjeta de la Víctima revela la clave: «La víctima estaba a solas con el asesino».',
-        'Esto significa que en la habitación de la Víctima había exactamente DOS personas: la propia Víctima y el culpable.',
-        'Cuando todas las posiciones sean válidas, pulsa «Resolver» para formular tu acusación oficial.',
+        'La Víctima también debe ubicarse y confirmarse en el tablero: deduce su posición por descarte de filas/columnas libres y la PISTA GENERAL.',
+        'Su tarjeta indica la clave: «La víctima estaba a solas con el asesino» — en su habitación solo había DOS personas: la Víctima y el culpable.',
+        'Cuando todos estén confirmados, pulsa «Resolver» arriba para acusar al asesino. Solo los envíos erróneos cuentan como error.',
+      ],
+    ),
+    _ManualChapter(
+      code: 'CAPÍTULO V',
+      title: 'Ayudas, Calificación y Progreso',
+      icon: Icons.workspace_premium_rounded,
+      accent: NexusColors.brassBright,
+      summary:
+          'Administra tus monedas con el informador y desbloquea nuevos expedientes en cadena.',
+      bullets: [
+        'Panel «AYUDAS»: Suave (25), Media (50) y Revelar (100 monedas) destacan pistas o zonas en el tablero. Si no aporta información nueva, no se cobra.',
+        'Calificación por caso: 3★ (0 ayudas y 0 errores), 2★ (hasta 1 ayuda y 2 errores) y 1★ (resuelto con más ayudas o errores). El tiempo no penaliza.',
+        'Inicias con 200 monedas y obtienes recompensas al completar casos (+50 a +200) y al desbloquear condecoraciones (+25 o +50). Resolver cada expediente desbloquea el siguiente.',
       ],
     ),
   ];
@@ -77,8 +102,47 @@ class _TutorialPageState extends State<TutorialPage> {
     super.dispose();
   }
 
+  Future<void> _activateInteractiveGuide() async {
+    NexusAudioService.instance.playSfx(NexusSfx.confirm);
+    final callback = widget.onStartInteractiveGuide;
+    if (callback != null) {
+      Navigator.of(context).pop();
+      callback();
+      return;
+    }
+
+    final service = NexusSettingsService.instance;
+    await service.update(
+      service.current.copyWith(replayOnboardingRequested: true),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'La guía interactiva aparecerá al abrir tu próximo expediente.',
+          ),
+        ),
+      );
+  }
+
+  void _goToPage(int target) {
+    if (isReducedMotion(context)) {
+      _pageController.jumpToPage(target);
+    } else {
+      _pageController.animateToPage(
+        target,
+        duration: NexusTokens.animNormal,
+        curve: NexusTokens.curveSnap,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final animFast = effectiveDuration(context, NexusTokens.animFast);
+
     return Scaffold(
       backgroundColor: NexusColors.deskMahogany,
       body: DeskAtmosphereBackground(
@@ -103,6 +167,10 @@ class _TutorialPageState extends State<TutorialPage> {
                       icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
                       color: NexusColors.brassBright,
                       tooltip: 'Cerrar manual',
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
                     ),
                     const Expanded(
                       child: Text(
@@ -111,7 +179,7 @@ class _TutorialPageState extends State<TutorialPage> {
                         style: NexusTokens.displayMedium,
                       ),
                     ),
-                    const SizedBox(width: 40),
+                    const SizedBox(width: 44),
                   ],
                 ),
               ),
@@ -223,6 +291,29 @@ class _TutorialPageState extends State<TutorialPage> {
                                 ),
                               );
                             }),
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: _activateInteractiveGuide,
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(44, 44),
+                                  foregroundColor: NexusColors.brassBright,
+                                  side: const BorderSide(
+                                    color: NexusColors.brassBurnished,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.play_circle_outline_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  widget.onStartInteractiveGuide != null
+                                      ? 'Iniciar guía en este tablero'
+                                      : 'Activar guía al abrir expediente',
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -238,7 +329,7 @@ class _TutorialPageState extends State<TutorialPage> {
                       children: List.generate(_chapters.length, (idx) {
                         final active = idx == _currentIndex;
                         return AnimatedContainer(
-                          duration: NexusTokens.animFast,
+                          duration: animFast,
                           margin: const EdgeInsets.only(right: 6),
                           width: active ? 22 : 8,
                           height: 8,
@@ -254,27 +345,25 @@ class _TutorialPageState extends State<TutorialPage> {
                     const Spacer(),
                     if (_currentIndex > 0)
                       TextButton(
-                        onPressed: () {
-                          _pageController.previousPage(
-                            duration: NexusTokens.animNormal,
-                            curve: NexusTokens.curveSnap,
-                          );
-                        },
+                        onPressed: () => _goToPage(_currentIndex - 1),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                        ),
                         child: const Text('ANTERIOR'),
                       ),
                     const SizedBox(width: 8),
                     ElevatedButton(
                       onPressed: () {
                         if (_currentIndex < _chapters.length - 1) {
-                          _pageController.nextPage(
-                            duration: NexusTokens.animNormal,
-                            curve: NexusTokens.curveSnap,
-                          );
+                          _goToPage(_currentIndex + 1);
                         } else {
                           NexusAudioService.instance.playSfx(NexusSfx.confirm);
                           Navigator.of(context).pop();
                         }
                       },
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                      ),
                       child: Text(
                         _currentIndex < _chapters.length - 1 ? 'SIGUIENTE' : 'ENTENDIDO',
                       ),
@@ -289,8 +378,6 @@ class _TutorialPageState extends State<TutorialPage> {
     );
   }
 }
-
-
 
 class _ManualChapter {
   const _ManualChapter({

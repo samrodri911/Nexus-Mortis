@@ -65,8 +65,62 @@ class GameSessionService {
 
   GameResult? _lastResult;
   List<AchievementDefinition> _lastUnlockedAchievements = [];
+  _PendingCompletion? _pendingCompletion;
+  Future<GameResult>? _completionFuture;
+  Future<void>? _pauseFuture;
+  bool _resumeRequestedDuringPause = false;
+  bool _isStorageClosing = false;
+  int _inFlightSaveCount = 0;
+  bool _finalizedBeforeRestart = false;
 
   GameSession? get currentSession => sessionNotifier.value;
+
+  bool get hasPendingSaves =>
+      _inFlightSaveCount > 0 ||
+      _autosaveTimer != null ||
+      _pauseFuture != null ||
+      _completionFuture != null;
+
+  /// Impide iniciar nuevas escrituras cuando comienza el cierre del almacenamiento,
+  /// permitiendo que concluyan las operaciones ya encoladas.
+  void markStorageClosing() {
+    _isStorageClosing = true;
+    _autosaveTimer?.cancel();
+    _autosaveTimer = null;
+  }
+
+  /// Espera a que terminen todas las operaciones de guardado ya iniciadas o encoladas.
+  Future<void> flushPendingSaves() async {
+    if (_autosaveTimer != null) {
+      _autosaveTimer?.cancel();
+      _autosaveTimer = null;
+      if (!_isStorageClosing &&
+          hasActiveSession &&
+          _activeController != null &&
+          _pauseFuture == null &&
+          _completionFuture == null) {
+        await saveProgressSnapshot();
+      }
+    }
+
+    while (_pauseFuture != null ||
+        _completionFuture != null ||
+        _inFlightSaveCount > 0) {
+      final pendingPause = _pauseFuture;
+      if (pendingPause != null) {
+        try {
+          await pendingPause;
+        } catch (_) {}
+      }
+      final pendingCompletion = _completionFuture;
+      if (pendingCompletion != null) {
+        try {
+          await pendingCompletion;
+        } catch (_) {}
+      }
+      await _saveChain;
+    }
+  }
 
   bool get hasActiveSession =>
       currentSession != null &&
@@ -91,8 +145,6 @@ class GameSessionService {
     }
     return _accumulatedDuration + DateTime.now().difference(_lastActiveSegmentStart!);
   }
-
-  GameResult? get lastResult => _lastResult;
 
   List<AchievementDefinition> get lastUnlockedAchievements => _lastUnlockedAchievements;
 
@@ -142,7 +194,11 @@ class GameSessionService {
 
   /// Programa un auto-guardado discreto (debounce) tras cambios del jugador.
   void scheduleAutosave() {
-    if (!hasActiveSession || _activeController == null || _isPausing || _isCompleting) {
+    if (_isStorageClosing ||
+        !hasActiveSession ||
+        _activeController == null ||
+        _pauseFuture != null ||
+        _completionFuture != null) {
       return;
     }
     _autosaveTimer?.cancel();
@@ -152,21 +208,28 @@ class GameSessionService {
   }
 
   Future<void> _enqueueSave(Future<void> Function() operation) {
+    _inFlightSaveCount++;
     final next = _saveChain.then((_) => operation());
-    _saveChain = next.catchError((_) {});
-    return next;
+    final tracked = next.whenComplete(() {
+      _inFlightSaveCount--;
+    });
+    _saveChain = tracked.catchError((_) {});
+    return tracked;
   }
 
   /// Persiste una instantánea de progreso sin cambiar el estado de reproducción.
   Future<void> saveProgressSnapshot() {
+    if (_isStorageClosing) {
+      return Future<void>.value();
+    }
     return _enqueueSave(() async {
       final session = currentSession;
       final controller = _activeController;
       if (session == null ||
           controller == null ||
           !hasActiveSession ||
-          _isPausing ||
-          _isCompleting) {
+          _pauseFuture != null ||
+          _completionFuture != null) {
         return;
       }
       try {
@@ -217,6 +280,9 @@ class GameSessionService {
     _statusBeforePause = GameSessionStatus.playing;
     _lastResult = null;
     _lastUnlockedAchievements = [];
+    _pendingCompletion = null;
+    _completionFuture = null;
+    _finalizedBeforeRestart = false;
 
     final session = GameSession(
       caseId: caseData.id,
@@ -255,6 +321,10 @@ class GameSessionService {
     _statusBeforePause = GameSessionStatus.playing;
     _lastResult = null;
     _lastUnlockedAchievements = [];
+    _pendingCompletion = null;
+    _completionFuture = null;
+    _finalizedBeforeRestart =
+        activeState.sessionStatusName == GameSessionStatus.solved.name;
 
     final session = GameSession(
       caseId: caseData.id,
@@ -301,7 +371,17 @@ class GameSessionService {
   /// Reactiva la sesión y el cronómetro cuando la app regresa de segundo plano.
   void resumeFromBackground() {
     final session = currentSession;
-    if (session == null || session.status != GameSessionStatus.paused) {
+    if (session == null) return;
+
+    // Si el evento `resumed` llega mientras `pauseGame()` sigue guardando tras
+    // un estado `inactive`, marcamos la reanudación para no congelar en `paused`.
+    if (_pauseFuture != null) {
+      _resumeRequestedDuringPause = true;
+      _lastActiveSegmentStart ??= DateTime.now();
+      return;
+    }
+
+    if (session.status != GameSessionStatus.paused) {
       return;
     }
     _lastActiveSegmentStart ??= DateTime.now();
@@ -345,63 +425,85 @@ class GameSessionService {
     }
   }
 
-  bool _isPausing = false;
-
   /// Pausa la partida activa actual y persiste el estado del tablero.
-  /// Es idempotente y seguro ante múltiples llamadas de ciclo de vida.
-  Future<void> pauseGame() async {
-    if (_isPausing) return;
+  /// Es idempotente y seguro ante múltiples llamadas concurrentes de ciclo de vida.
+  Future<void> pauseGame() {
+    final inFlightPause = _pauseFuture;
+    if (inFlightPause != null) {
+      return inFlightPause;
+    }
+
+    if (_isStorageClosing) {
+      return Future<void>.value();
+    }
 
     final session = currentSession;
     if (session == null) {
-      return;
+      return Future<void>.value();
     }
 
     // Solo se permite pausar si el estado es 'playing' o 'awaitingKiller'.
     if (session.status != GameSessionStatus.playing &&
         session.status != GameSessionStatus.awaitingKiller) {
+      return Future<void>.value();
+    }
+
+    final future = _executePauseGame(session);
+    _pauseFuture = future;
+    return future.whenComplete(() {
+      if (identical(_pauseFuture, future)) {
+        _pauseFuture = null;
+      }
+    });
+  }
+
+  Future<void> _executePauseGame(GameSession session) async {
+    _resumeRequestedDuringPause = false;
+    _autosaveTimer?.cancel();
+    _autosaveTimer = null;
+
+    _statusBeforePause = session.status;
+    if (_lastActiveSegmentStart != null) {
+      _accumulatedDuration += DateTime.now().difference(_lastActiveSegmentStart!);
+      _lastActiveSegmentStart = null;
+    }
+
+    if (_activeController != null) {
+      await _enqueueSave(() async {
+        try {
+          _activeState = await saveGameService.saveCurrentGame(
+            session.caseId,
+            _activeController!,
+            mistakes: _mistakes,
+            hintsUsed: _hintsUsed,
+            elapsedSeconds: _accumulatedDuration.inSeconds,
+            reviewedClueIds: _reviewedClueIds.toList(),
+            purchasedHints: _purchasedHints,
+            sessionStatusName: _statusBeforePause.name,
+          );
+          lastStorageError.value = null;
+        } catch (e, st) {
+          debugPrint('[GameSessionService.pauseGame] Error persistiendo pausa: $e\n$st');
+          lastStorageError.value =
+              'No se pudo guardar la partida en el almacenamiento local.';
+        }
+      });
+    }
+
+    if (_resumeRequestedDuringPause) {
+      _resumeRequestedDuringPause = false;
+      _lastActiveSegmentStart ??= DateTime.now();
+      sessionNotifier.value = session.copyWith(
+        status: _statusBeforePause,
+        lastResumedAt: DateTime.now(),
+      );
       return;
     }
 
-    _isPausing = true;
-    _autosaveTimer?.cancel();
-    _autosaveTimer = null;
-    try {
-      _statusBeforePause = session.status;
-      if (_lastActiveSegmentStart != null) {
-        _accumulatedDuration += DateTime.now().difference(_lastActiveSegmentStart!);
-        _lastActiveSegmentStart = null;
-      }
-
-      if (_activeController != null) {
-        await _enqueueSave(() async {
-          try {
-            _activeState = await saveGameService.saveCurrentGame(
-              session.caseId,
-              _activeController!,
-              mistakes: _mistakes,
-              hintsUsed: _hintsUsed,
-              elapsedSeconds: _accumulatedDuration.inSeconds,
-              reviewedClueIds: _reviewedClueIds.toList(),
-              purchasedHints: _purchasedHints,
-              sessionStatusName: _statusBeforePause.name,
-            );
-            lastStorageError.value = null;
-          } catch (e, st) {
-            debugPrint('[GameSessionService.pauseGame] Error persistiendo pausa: $e\n$st');
-            lastStorageError.value =
-                'No se pudo guardar la partida en el almacenamiento local.';
-          }
-        });
-      }
-
-      sessionNotifier.value = session.copyWith(
-        status: GameSessionStatus.paused,
-        pausedAt: DateTime.now(),
-      );
-    } finally {
-      _isPausing = false;
-    }
+    sessionNotifier.value = session.copyWith(
+      status: GameSessionStatus.paused,
+      pausedAt: DateTime.now(),
+    );
   }
 
   /// Abandona la partida actual, eliminando el estado guardado en disco y limpiando la sesión.
@@ -421,120 +523,236 @@ class GameSessionService {
     clearSession();
   }
 
-  bool _isCompleting = false;
-
-  /// Completa la partida actual de forma atómica e idempotente.
+  /// Completa la partida actual de forma idempotente y segura ante fallos parciales.
   ///
-  /// Calcula estrellas, recompensas, genera el [GameResult], actualiza el progreso,
-  /// registra estadísticas, evalúa logros y limpia el guardado en disco.
-  Future<GameResult> completeGame() async {
-    if (_isCompleting) {
-      throw StateError('Game is already being completed.');
+  /// Calcula estrellas, recompensas, genera el [GameResult], actualiza progreso,
+  /// estadísticas y logros antes de limpiar la partida guardada en disco.
+  /// Ante errores intermedios o reinicios con guardado residual, permite reintentar
+  /// sin duplicar recompensas, estadísticas ni logros.
+  Future<GameResult> completeGame() {
+    final inFlight = _completionFuture;
+    if (inFlight != null) {
+      return inFlight;
     }
 
     final session = currentSession;
     if (session == null) {
-      throw StateError('No active session to complete.');
+      return Future<GameResult>.error(
+        StateError('No active session to complete.'),
+      );
     }
 
     // Idempotencia: si ya está resuelto, retornamos el resultado previo sin duplicar nada.
     if (session.status == GameSessionStatus.solved && _lastResult != null) {
-      return _lastResult!;
+      return Future<GameResult>.value(_lastResult!);
     }
 
     if (session.status != GameSessionStatus.playing &&
         session.status != GameSessionStatus.paused &&
         session.status != GameSessionStatus.awaitingKiller) {
-      throw StateError('Cannot complete game from state: ${session.status}');
+      return Future<GameResult>.error(
+        StateError('Cannot complete game from state: ${session.status}'),
+      );
     }
 
-    _isCompleting = true;
+    final future = _executeCompleteGame(session);
+    _completionFuture = future;
+    return future.whenComplete(() {
+      if (identical(_completionFuture, future)) {
+        _completionFuture = null;
+      }
+    });
+  }
+
+  Future<GameResult> _executeCompleteGame(GameSession session) async {
     _autosaveTimer?.cancel();
     _autosaveTimer = null;
-    try {
-      // 1. Calcular duración total activa
-      if (_lastActiveSegmentStart != null) {
-        _accumulatedDuration += DateTime.now().difference(_lastActiveSegmentStart!);
-        _lastActiveSegmentStart = null;
+
+    if (_lastActiveSegmentStart != null) {
+      _accumulatedDuration += DateTime.now().difference(_lastActiveSegmentStart!);
+      _lastActiveSegmentStart = null;
+    }
+
+    final caseData = _currentCase;
+    if (caseData == null) {
+      throw StateError('Current case data is missing.');
+    }
+
+    final pending = _pendingCompletion ??= _buildPendingCompletion(
+      session: session,
+      caseData: caseData,
+    );
+
+    if (_finalizedBeforeRestart && progressionService.isCaseCompleted(session.caseId)) {
+      pending.progressSaved = true;
+      final statsAlreadySaved =
+          statisticsService.statistics.bestStarsPerCase.containsKey(session.caseId);
+      if (statsAlreadySaved) {
+        pending.statisticsSaved = true;
       }
-
-      final caseData = _currentCase;
-      if (caseData == null) {
-        throw StateError('Current case data is missing.');
-      }
-
-      // 2. Calcular estrellas y monedas brutas de la partida
-      final stars = starCalculator.calculateStars(
-        solved: true,
-        difficulty: caseData.difficulty,
-        hintsUsed: _hintsUsed,
-        mistakes: _mistakes,
-        duration: _accumulatedDuration,
-      );
-
-      final rawCoins = starCalculator.calculateCoins(
-        solved: true,
-        difficulty: caseData.difficulty,
-        stars: stars,
-      );
-
-      // 3. Otorgar recompensas en ProgressionService (diferencial si es rejugada)
-      final prevStars =
-          progressionService.progress.completedCases[session.caseId]?.starsEarned ??
-              0;
-      final prevBestCoins = prevStars > 0
-          ? starCalculator.calculateCoins(
-              solved: true,
-              difficulty: caseData.difficulty,
-              stars: prevStars,
-            )
-          : null;
-
-      final creditedReward = await progressionService.completeCase(
-        session.caseId,
-        RewardData(coins: rawCoins, stars: stars),
-        previousBestCoins: prevBestCoins,
-      );
-
-      // 4. Construir GameResult inmutable reflejando las monedas realmente acreditadas
-      final result = GameResult(
+      pending.result ??= GameResult(
         caseId: session.caseId,
         caseOrigin: session.origin,
         solved: true,
-        stars: stars,
-        coinsEarned: creditedReward.coins,
-        hintsUsed: _hintsUsed,
-        mistakes: _mistakes,
-        duration: _accumulatedDuration,
+        stars: pending.stars,
+        coinsEarned: statsAlreadySaved ? 0 : pending.rawCoins,
+        hintsUsed: pending.hintsUsed,
+        mistakes: pending.mistakes,
+        duration: pending.duration,
         difficulty: caseData.difficulty,
+        newStarsEarned: 0,
+        isReplay: pending.prevBestCoins != null,
+      );
+    }
+
+    // 1. Guardar progreso y acreditar recompensas antes de actualizar stats/limpiar partida
+    if (!pending.progressSaved) {
+      final creditedReward = await progressionService.completeCase(
+        session.caseId,
+        RewardData(coins: pending.rawCoins, stars: pending.stars),
+        previousBestCoins: pending.prevBestCoins,
       );
 
-      _lastResult = result;
-
-      // 5. Registrar estadísticas acumuladas
-      await statisticsService.recordResult(result);
-
-      // 6. Evaluar y desbloquear logros
-      final newlyUnlocked = await achievementService.processResult(
-        result: result,
-        statistics: statisticsService.statistics,
-        playerProgress: progressionService.progress,
+      pending.result = GameResult(
+        caseId: session.caseId,
+        caseOrigin: session.origin,
+        solved: true,
+        stars: pending.stars,
+        coinsEarned: creditedReward.coins,
+        hintsUsed: pending.hintsUsed,
+        mistakes: pending.mistakes,
+        duration: pending.duration,
+        difficulty: caseData.difficulty,
+        newStarsEarned: creditedReward.stars,
+        isReplay: pending.prevBestCoins != null,
       );
-      _lastUnlockedAchievements = newlyUnlocked;
+      pending.progressSaved = true;
+    }
 
-      // 7. Limpiar partida guardada activa en disco y cache en memoria
-      await saveGameService.clearGame();
-      _activeState = null;
+    var result = pending.result!;
+    _lastResult = result;
 
-      // 8. Actualizar estado de la sesión a 'solved'
-      sessionNotifier.value = session.copyWith(
-        status: GameSessionStatus.solved,
-        completedAt: DateTime.now(),
+    // 2. Registrar estadísticas acumuladas
+    if (!pending.statisticsSaved) {
+      try {
+        await statisticsService.recordResult(result);
+        pending.statisticsSaved = true;
+      } catch (_) {
+        await _markSolvedSnapshotBestEffort(session.caseId);
+        rethrow;
+      }
+    }
+
+    // 3. Evaluar y desbloquear logros
+    if (!pending.achievementsSaved) {
+      try {
+        final newlyUnlocked = await achievementService.processResult(
+          result: result,
+          statistics: statisticsService.statistics,
+          playerProgress: progressionService.progress,
+        );
+        pending.unlockedAchievements = newlyUnlocked;
+        pending.achievementsSaved = true;
+      } catch (_) {
+        await _markSolvedSnapshotBestEffort(session.caseId);
+        rethrow;
+      }
+    }
+
+    // 3b. Acreditar recompensas en monedas de logros recién desbloqueados (idempotente)
+    if (!pending.achievementCoinsCredited) {
+      final bonusCoins = pending.unlockedAchievements.fold<int>(
+        0,
+        (sum, ach) => sum + ach.rewardCoins,
       );
+      if (bonusCoins > 0) {
+        try {
+          await progressionService.addCoins(bonusCoins);
+          result = result.copyWith(achievementCoinsEarned: bonusCoins);
+          pending.result = result;
+          _lastResult = result;
+        } catch (_) {
+          await _markSolvedSnapshotBestEffort(session.caseId);
+          rethrow;
+        }
+      }
+      pending.achievementCoinsCredited = true;
+    }
+    _lastUnlockedAchievements = pending.unlockedAchievements;
 
-      return result;
-    } finally {
-      _isCompleting = false;
+    // 4. Limpiar partida guardada activa al final
+    if (!pending.activeGameCleared) {
+      try {
+        await saveGameService.clearGame();
+        pending.activeGameCleared = true;
+        _activeState = null;
+      } catch (_) {
+        await _markSolvedSnapshotBestEffort(session.caseId);
+        rethrow;
+      }
+    }
+
+    // 5. Confirmar estado 'solved'
+    sessionNotifier.value = session.copyWith(
+      status: GameSessionStatus.solved,
+      completedAt: DateTime.now(),
+    );
+    _pendingCompletion = null;
+
+    return result;
+  }
+
+  _PendingCompletion _buildPendingCompletion({
+    required GameSession session,
+    required CaseData caseData,
+  }) {
+    final stars = starCalculator.calculateStars(
+      solved: true,
+      difficulty: caseData.difficulty,
+      hintsUsed: _hintsUsed,
+      mistakes: _mistakes,
+      duration: _accumulatedDuration,
+    );
+
+    final rawCoins = starCalculator.calculateCoins(
+      solved: true,
+      difficulty: caseData.difficulty,
+      stars: stars,
+    );
+
+    final prevStars =
+        progressionService.progress.completedCases[session.caseId]?.starsEarned ??
+            0;
+    final prevBestCoins = prevStars > 0
+        ? starCalculator.calculateCoins(
+            solved: true,
+            difficulty: caseData.difficulty,
+            stars: prevStars,
+          )
+        : null;
+
+    return _PendingCompletion(
+      stars: stars,
+      rawCoins: rawCoins,
+      prevBestCoins: prevBestCoins,
+      hintsUsed: _hintsUsed,
+      mistakes: _mistakes,
+      duration: _accumulatedDuration,
+    );
+  }
+
+  Future<void> _markSolvedSnapshotBestEffort(String caseId) async {
+    try {
+      final candidate = _activeState ?? await saveGameService.loadGame();
+      if (candidate == null || candidate.caseId != caseId) return;
+      if (candidate.sessionStatusName == GameSessionStatus.solved.name) return;
+      final marked = candidate.copyWith(
+        sessionStatusName: GameSessionStatus.solved.name,
+      );
+      await saveGameService.saveSnapshot(marked);
+      _activeState = marked;
+    } catch (_) {
+      // No ocultar el fallo original si el marcado de respaldo también falla.
     }
   }
 
@@ -542,6 +760,9 @@ class GameSessionService {
   void clearSession() {
     _autosaveTimer?.cancel();
     _autosaveTimer = null;
+    _pendingCompletion = null;
+    _completionFuture = null;
+    _finalizedBeforeRestart = false;
     sessionNotifier.value = null;
     _activeController = null;
     _currentCase = null;
@@ -555,4 +776,30 @@ class GameSessionService {
     _purchasedHints = [];
     _statusBeforePause = GameSessionStatus.playing;
   }
+}
+
+class _PendingCompletion {
+  _PendingCompletion({
+    required this.stars,
+    required this.rawCoins,
+    required this.prevBestCoins,
+    required this.hintsUsed,
+    required this.mistakes,
+    required this.duration,
+  });
+
+  final int stars;
+  final int rawCoins;
+  final int? prevBestCoins;
+  final int hintsUsed;
+  final int mistakes;
+  final Duration duration;
+
+  GameResult? result;
+  List<AchievementDefinition> unlockedAchievements = const [];
+  bool progressSaved = false;
+  bool statisticsSaved = false;
+  bool achievementsSaved = false;
+  bool achievementCoinsCredited = false;
+  bool activeGameCleared = false;
 }

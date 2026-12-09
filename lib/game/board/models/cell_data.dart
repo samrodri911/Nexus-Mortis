@@ -7,9 +7,6 @@ enum CellType {
 }
 
 /// Estado visual de la celda.
-///
-/// Actualmente solo se usa [normal], pero la arquitectura ya contempla
-/// futuros estados: hover, hinted, solution, error.
 enum CellState {
   normal,
   highlighted,
@@ -21,8 +18,8 @@ enum CellState {
 /// Las celdas [CellType.blocked] están ocupadas por un objeto del escenario.
 /// Las celdas [CellType.free] pueden acumular candidatos de sospechosos o marcas.
 ///
-/// Las propiedades [row] y [col] son fundamentales para el futuro sistema
-/// de pistas espaciales (e.g. distancia Manhattan, relaciones de adyacencia).
+/// Las propiedades [row] y [col] permiten evaluar pistas espaciales
+/// (e.g. distancia Manhattan, relaciones de adyacencia).
 class CellData {
   CellData({
     required this.row,

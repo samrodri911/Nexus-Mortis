@@ -36,6 +36,11 @@ class PlayerStatistics {
   final int proceduralCasesSolved;
   final Map<String, int> bestStarsPerCase;
 
+  /// Tiempo promedio de resolución por expediente completado.
+  Duration get averageSolveTime => puzzlesSolved > 0
+      ? Duration(seconds: totalPlayTime.inSeconds ~/ puzzlesSolved)
+      : Duration.zero;
+
   /// Retorna una nueva instancia acumulando el resultado sin inflar conteos ni estrellas al rejugar.
   PlayerStatistics copyWithResult(GameResult result) {
     if (!result.solved) return this;
@@ -50,6 +55,7 @@ class PlayerStatistics {
     }
 
     final isCampaign = result.caseOrigin == CaseOrigin.campaign;
+    final isProcedural = result.caseOrigin == CaseOrigin.procedural;
 
     return PlayerStatistics(
       puzzlesSolved: isReplay ? puzzlesSolved : puzzlesSolved + 1,
@@ -61,7 +67,7 @@ class PlayerStatistics {
           : totalStarsEarned + result.stars,
       campaignCasesSolved:
           (!isReplay && isCampaign) ? campaignCasesSolved + 1 : campaignCasesSolved,
-      proceduralCasesSolved: (!isReplay && !isCampaign)
+      proceduralCasesSolved: (!isReplay && isProcedural)
           ? proceduralCasesSolved + 1
           : proceduralCasesSolved,
       bestStarsPerCase: newBestStars,

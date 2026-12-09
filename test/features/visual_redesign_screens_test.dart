@@ -112,14 +112,14 @@ void main() {
       expect(find.text('Atmósfera de Cámara Noir'), findsOneWidget);
 
       final switches = find.byType(Switch);
-      expect(switches, findsNWidgets(4));
+      expect(switches, findsNWidgets(5));
 
       await tester.tap(switches.first);
       await tester.pumpAndSettle();
       expect(NexusSettingsService.instance.current.sfxEnabled, isFalse);
     });
 
-    testWidgets('TutorialPage recorre los 4 capítulos del Manual del Detective', (tester) async {
+    testWidgets('TutorialPage recorre los 5 capítulos del Manual del Detective', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: NexusTheme.build(),
@@ -142,6 +142,10 @@ void main() {
       await tester.tap(find.text('SIGUIENTE'));
       await tester.pumpAndSettle();
       expect(find.text('La Víctima y la Acusación Final'), findsOneWidget);
+
+      await tester.tap(find.text('SIGUIENTE'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ayudas, Calificación y Progreso'), findsOneWidget);
       expect(find.text('ENTENDIDO'), findsOneWidget);
     });
 
@@ -208,7 +212,43 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('CASO RESUELTO'), findsOneWidget);
+      expect(find.text('Expediente #01'), findsOneWidget);
       expect(find.text('+100 Monedas'), findsOneWidget);
+      expect(find.text('+3 Estrellas'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ResultsPage distingue estrellas nuevas en rejugada, bono de logros y duración >= 1h', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: NexusTheme.build(),
+          home: ResultsPage(
+            result: const GameResult(
+              caseId: 'case_002',
+              caseOrigin: CaseOrigin.campaign,
+              solved: true,
+              stars: 3,
+              coinsEarned: 0,
+              hintsUsed: 0,
+              mistakes: 0,
+              duration: Duration(hours: 1, minutes: 5, seconds: 9),
+              difficulty: PuzzleDifficulty.easy,
+              newStarsEarned: 0,
+              isReplay: true,
+              achievementCoinsEarned: 25,
+            ),
+            unlockedAchievements: [DefaultAchievements.all.first],
+            onContinue: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Expediente #02'), findsOneWidget);
+      expect(find.text('1:05:09'), findsOneWidget);
+      expect(find.text('+0 Monedas'), findsOneWidget);
+      expect(find.text('+25 Logros'), findsOneWidget);
+      expect(find.text('Récord mantenido'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

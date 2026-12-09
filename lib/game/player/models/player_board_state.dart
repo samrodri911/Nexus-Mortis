@@ -10,12 +10,21 @@ class PlayerBoardState {
   const PlayerBoardState({
     required this.assignments,
     required this.eliminatedCells,
+    this.confirmedPositions = const {},
+    this.autoEliminatedCells = const {},
   });
 
   /// Estado de candidatos de cada sospechoso.
   final List<PlayerAssignment> assignments;
 
   /// Posiciones que el jugador ha marcado explícitamente con una X.
-  /// (Preparado para el Confirmation / Lock System del futuro).
   final Set<CellPosition> eliminatedCells;
+
+  /// Posiciones explícitamente confirmadas (selladas) por sospechoso.
+  /// Nunca incluye hipótesis o candidatos sin confirmar.
+  final Map<String, CellPosition> confirmedPositions;
+
+  /// Celdas descartadas automáticamente por [autoEliminationSources], mapeando
+  /// cada celda al conjunto de sospechosos confirmados que originaron el bloqueo.
+  final Map<CellPosition, Set<String>> autoEliminatedCells;
 }

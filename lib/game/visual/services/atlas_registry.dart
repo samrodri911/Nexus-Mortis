@@ -72,9 +72,6 @@ class AtlasRegistry {
   /// Comprueba si existe un atlas registrado con el identificador dado.
   bool hasAtlas(String id) => _definitions.containsKey(id);
 
-  /// Lista de todos los atlas registrados.
-  List<TextureAtlas> get allAtlases => _definitions.values.toList();
-
   /// Registra o actualiza una región específica dentro de un atlas existente.
   void registerRegion(String atlasId, SpriteRegion region) {
     final existing = _definitions[atlasId];

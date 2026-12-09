@@ -32,6 +32,11 @@ class SaveGameService {
     return state;
   }
 
+  /// Persiste un [ActiveGameState] ya construido sin alterar marcas de tablero.
+  Future<void> saveSnapshot(ActiveGameState state) async {
+    await _repository.saveGame(state);
+  }
+
   /// Carga la partida guardada (si existe).
   Future<ActiveGameState?> loadGame() async {
     return await _repository.loadGame();

@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
@@ -29,7 +30,8 @@ class FloorPlanComponent extends PositionComponent {
     this.geometry,
     this.visualPlan,
     this.highlightedZoneId,
-  }) {
+    this.reducedMotion = false,
+  }) : _highlightOpacity = highlightedZoneId != null ? 1.0 : 0.0 {
     priority = 0;
   }
 
@@ -37,11 +39,26 @@ class FloorPlanComponent extends PositionComponent {
   ZoneGeometryResult? geometry;
   VisualMapPlan? visualPlan;
   String? highlightedZoneId;
+  bool reducedMotion;
   static const _geometryBuilder = ZoneGeometryBuilder();
 
   ui.Picture? _cachedPicture;
   Vector2? _lastRecordedSize;
   int _lastLoadedAtlasCount = -1;
+  int _cacheBuildCount = 0;
+  ZoneGeometryResult? _lastRenderedGeometry;
+  final Map<String, ZoneVisualTheme> _zoneThemes = {};
+  double _highlightOpacity = 0.0;
+  String? _renderedHighlightZoneId;
+
+  final Paint _dimOverlayPaint = Paint()..style = PaintingStyle.fill;
+  final Paint _highlightFillPaint = Paint()..style = PaintingStyle.fill;
+  final Paint _highlightStrokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 4.5;
+
+  @visibleForTesting
+  int get debugCacheBuildCount => _cacheBuildCount;
 
   static const _colorPaperBase = NexusColors.blueprintPaper;
   static const _colorInternalGrid = NexusColors.blueprintGrid;
@@ -90,11 +107,56 @@ class FloorPlanComponent extends PositionComponent {
     }
   }
 
-  /// Resalta visualmente una habitación seleccionada desde la leyenda de zonas.
+  /// Resalta visualmente una habitación seleccionada desde la leyenda de zonas
+  /// sin invalidar [_cachedPicture].
   void setHighlightedZone(String? zoneId) {
-    if (highlightedZoneId != zoneId) {
-      highlightedZoneId = zoneId;
-      _rebuildCache(size);
+    if (highlightedZoneId == zoneId) return;
+    highlightedZoneId = zoneId;
+    if (zoneId != null) {
+      _renderedHighlightZoneId = zoneId;
+      if (reducedMotion) {
+        _highlightOpacity = 1.0;
+      }
+    } else if (reducedMotion) {
+      _highlightOpacity = 0.0;
+      _renderedHighlightZoneId = null;
+    }
+  }
+
+  void setReducedMotion(bool enabled) {
+    reducedMotion = enabled;
+    if (enabled) {
+      _highlightOpacity = highlightedZoneId != null ? 1.0 : 0.0;
+      _renderedHighlightZoneId = highlightedZoneId;
+    }
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    final target = highlightedZoneId != null ? 1.0 : 0.0;
+    if ((_highlightOpacity - target).abs() < 0.001) {
+      _highlightOpacity = target;
+      if (target == 0.0) {
+        _renderedHighlightZoneId = null;
+      }
+      return;
+    }
+    if (reducedMotion) {
+      _highlightOpacity = target;
+      if (target == 0.0) {
+        _renderedHighlightZoneId = null;
+      }
+      return;
+    }
+    final step = dt / 0.18;
+    if (_highlightOpacity < target) {
+      _highlightOpacity = (_highlightOpacity + step).clamp(0.0, 1.0);
+    } else {
+      _highlightOpacity = (_highlightOpacity - step).clamp(0.0, 1.0);
+      if (_highlightOpacity <= 0.0) {
+        _renderedHighlightZoneId = null;
+      }
     }
   }
 
@@ -145,6 +207,10 @@ class FloorPlanComponent extends PositionComponent {
         themes[zone.id] = baseTheme;
       }
     }
+    _zoneThemes
+      ..clear()
+      ..addAll(themes);
+    _lastRenderedGeometry = geom;
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, boardSize.x, boardSize.y));
@@ -163,8 +229,6 @@ class FloorPlanComponent extends PositionComponent {
       if (path == null || bounds == null || theme == null) continue;
 
       final visualCenter = geom.zoneVisualCenters[zone.id] ?? geom.zoneCentroids[zone.id];
-      final isHighlighted = highlightedZoneId != null && highlightedZoneId == zone.id;
-      final isDimmed = highlightedZoneId != null && !isHighlighted;
 
       _renderRoomFloor(
         canvas: canvas,
@@ -184,32 +248,6 @@ class FloorPlanComponent extends PositionComponent {
           geom.cellWidth,
           geom.cellHeight,
         );
-      }
-
-      // Atenuación suave de zonas no seleccionadas o iluminación dorada de zona activa
-      if (isDimmed) {
-        canvas.save();
-        canvas.clipPath(path);
-        canvas.drawRect(
-          bounds,
-          Paint()..color = const Color(0x2218120E),
-        );
-        canvas.restore();
-      } else if (isHighlighted) {
-        canvas.save();
-        canvas.clipPath(path);
-        canvas.drawRect(
-          bounds,
-          Paint()..color = theme.accentColor.withAlpha(34),
-        );
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = theme.accentColor.withAlpha(195)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 4.5,
-        );
-        canvas.restore();
       }
 
       if (visualCenter != null) {
@@ -242,6 +280,7 @@ class FloorPlanComponent extends PositionComponent {
 
     _cachedPicture?.dispose();
     _cachedPicture = recorder.endRecording();
+    _cacheBuildCount++;
     _lastRecordedSize = boardSize.clone();
     _lastLoadedAtlasCount = AtlasManager.instance.loadedAtlasIds.length;
   }
@@ -306,6 +345,45 @@ class FloorPlanComponent extends PositionComponent {
     }
     if (_cachedPicture != null) {
       canvas.drawPicture(_cachedPicture!);
+    }
+
+    final activeZoneId = highlightedZoneId ?? _renderedHighlightZoneId;
+    final geom = _lastRenderedGeometry;
+    if (activeZoneId != null && geom != null && _highlightOpacity > 0.001) {
+      _renderHighlightOverlay(canvas, geom, activeZoneId, _highlightOpacity);
+    }
+  }
+
+  void _renderHighlightOverlay(
+    Canvas canvas,
+    ZoneGeometryResult geom,
+    String activeZoneId,
+    double opacity,
+  ) {
+    for (final zone in controller.zones) {
+      final path = geom.zoneFloorPaths[zone.id];
+      final bounds = geom.zoneBoundingBoxes[zone.id];
+      final theme = _zoneThemes[zone.id];
+      if (path == null || bounds == null || theme == null) continue;
+
+      if (zone.id == activeZoneId) {
+        canvas.save();
+        canvas.clipPath(path);
+        _highlightFillPaint.color =
+            theme.accentColor.withAlpha((34 * opacity).round());
+        canvas.drawRect(bounds, _highlightFillPaint);
+        _highlightStrokePaint.color =
+            theme.accentColor.withAlpha((195 * opacity).round());
+        canvas.drawPath(path, _highlightStrokePaint);
+        canvas.restore();
+      } else {
+        canvas.save();
+        canvas.clipPath(path);
+        _dimOverlayPaint.color =
+            const Color(0xFF18120E).withAlpha((0x22 * opacity).round());
+        canvas.drawRect(bounds, _dimOverlayPaint);
+        canvas.restore();
+      }
     }
   }
 

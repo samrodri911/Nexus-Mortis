@@ -10,6 +10,9 @@ import 'package:nexus_mortis/data/local/isar_database.dart';
 import 'package:nexus_mortis/data/local/isar_progress_repository.dart';
 import 'package:nexus_mortis/data/local/isar_statistics_repository.dart';
 import 'package:nexus_mortis/data/local/models/active_game_entity.dart';
+import 'package:nexus_mortis/data/local/models/case_progress_embedded.dart';
+import 'package:nexus_mortis/data/local/models/player_progress_entity.dart';
+import 'package:nexus_mortis/data/local/models/statistics_entity.dart';
 import 'package:nexus_mortis/data/local/storage_exception.dart';
 import 'package:nexus_mortis/data/models/campaign_case_record.dart';
 import 'package:nexus_mortis/game/achievements/models/achievement_progress.dart';
@@ -267,6 +270,95 @@ void main() {
           campaignRepo.getAllCases(),
           throwsA(isA<StorageException>()),
         );
+      });
+
+      test('IsarStatisticsRepository sanea bestStarsJson malformado o parcial preservando contadores y casos válidos', () async {
+        final isar = await IsarDatabase.open(directoryPath: tempDir.path);
+        addTearDown(() => IsarDatabase.close(isar));
+
+        await isar.writeTxn(() async {
+          await isar.statisticsEntitys.put(
+            StatisticsEntity()
+              ..id = 0
+              ..puzzlesSolved = 4
+              ..totalPlayTimeSeconds = 190
+              ..totalHintsUsed = 2
+              ..totalCoinsEarned = 260
+              ..totalStarsEarned = 11
+              ..campaignCasesSolved = 4
+              ..proceduralCasesSolved = 0
+              ..bestStarsJson = '{"case_001": 3, "case_bad": "tres", "case_002": 2}',
+          );
+        });
+
+        final statsRepo = IsarStatisticsRepository(isar);
+        final loaded = await statsRepo.loadStatistics();
+        expect(loaded.puzzlesSolved, 4);
+        expect(loaded.totalPlayTime.inSeconds, 190);
+        expect(loaded.bestStarsPerCase, equals({'case_001': 3, 'case_002': 2}));
+
+        // Siguiente carga lee el registro ya saneado en Isar
+        final reloaded = await statsRepo.loadStatistics();
+        expect(reloaded.bestStarsPerCase, equals({'case_001': 3, 'case_002': 2}));
+
+        // JSON totalmente malformado conserva contadores válidos
+        await isar.writeTxn(() async {
+          await isar.statisticsEntitys.put(
+            StatisticsEntity()
+              ..id = 0
+              ..puzzlesSolved = 5
+              ..totalPlayTimeSeconds = 250
+              ..totalHintsUsed = 1
+              ..totalCoinsEarned = 300
+              ..totalStarsEarned = 14
+              ..campaignCasesSolved = 5
+              ..proceduralCasesSolved = 0
+              ..bestStarsJson = '{CORRUPTO',
+          );
+        });
+        final afterMalformed = await statsRepo.loadStatistics();
+        expect(afterMalformed.puzzlesSolved, 5);
+        expect(afterMalformed.totalCoinsEarned, 300);
+        expect(afterMalformed.bestStarsPerCase, isEmpty);
+      });
+
+      test('IsarProgressRepository preserva casos válidos cuando hay entradas corruptas aisladas', () async {
+        final isar = await IsarDatabase.open(directoryPath: tempDir.path);
+        addTearDown(() => IsarDatabase.close(isar));
+
+        await isar.writeTxn(() async {
+          await isar.playerProgressEntitys.put(
+            PlayerProgressEntity()
+              ..id = 0
+              ..coins = 720
+              ..totalStars = 3
+              ..completedCases = [
+                CaseProgressEmbedded()
+                  ..caseId = 'case_001'
+                  ..completed = true
+                  ..starsEarned = 3,
+                CaseProgressEmbedded()
+                  ..caseId = ''
+                  ..completed = true
+                  ..starsEarned = 2,
+                CaseProgressEmbedded()
+                  ..caseId = 'case_bad_stars'
+                  ..completed = true
+                  ..starsEarned = 99,
+              ],
+          );
+        });
+
+        final progressRepo = IsarProgressRepository(isar);
+        final loaded = await progressRepo.loadProgress();
+        expect(loaded.coins, 720);
+        expect(loaded.totalStars, 3);
+        expect(loaded.completedCases.keys, equals({'case_001'}));
+
+        // Verificar que la entidad persistida fue saneada preservando case_001
+        final entityAfter = await isar.playerProgressEntitys.get(0);
+        expect(entityAfter!.completedCases.length, 1);
+        expect(entityAfter.completedCases.first.caseId, 'case_001');
       });
     },
     skip: libPath == null

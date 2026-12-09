@@ -14,6 +14,9 @@ class NexusSettings {
     this.bgmVolume = 0.35,
     this.hapticsEnabled = true,
     this.highlightClueKeywords = true,
+    this.reducedMotion = false,
+    this.hasCompletedOnboarding = false,
+    this.replayOnboardingRequested = false,
   });
 
   final bool sfxEnabled;
@@ -22,6 +25,9 @@ class NexusSettings {
   final double bgmVolume;
   final bool hapticsEnabled;
   final bool highlightClueKeywords;
+  final bool reducedMotion;
+  final bool hasCompletedOnboarding;
+  final bool replayOnboardingRequested;
 
   NexusSettings copyWith({
     bool? sfxEnabled,
@@ -30,6 +36,9 @@ class NexusSettings {
     double? bgmVolume,
     bool? hapticsEnabled,
     bool? highlightClueKeywords,
+    bool? reducedMotion,
+    bool? hasCompletedOnboarding,
+    bool? replayOnboardingRequested,
   }) {
     return NexusSettings(
       sfxEnabled: sfxEnabled ?? this.sfxEnabled,
@@ -38,6 +47,11 @@ class NexusSettings {
       bgmVolume: bgmVolume ?? this.bgmVolume,
       hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
       highlightClueKeywords: highlightClueKeywords ?? this.highlightClueKeywords,
+      reducedMotion: reducedMotion ?? this.reducedMotion,
+      hasCompletedOnboarding:
+          hasCompletedOnboarding ?? this.hasCompletedOnboarding,
+      replayOnboardingRequested:
+          replayOnboardingRequested ?? this.replayOnboardingRequested,
     );
   }
 
@@ -48,6 +62,9 @@ class NexusSettings {
         'bgmVolume': bgmVolume,
         'hapticsEnabled': hapticsEnabled,
         'highlightClueKeywords': highlightClueKeywords,
+        'reducedMotion': reducedMotion,
+        'hasCompletedOnboarding': hasCompletedOnboarding,
+        'replayOnboardingRequested': replayOnboardingRequested,
       };
 
   factory NexusSettings.fromJson(Map<String, dynamic> json) {
@@ -58,6 +75,10 @@ class NexusSettings {
       bgmVolume: (json['bgmVolume'] as num?)?.toDouble() ?? 0.35,
       hapticsEnabled: json['hapticsEnabled'] as bool? ?? true,
       highlightClueKeywords: json['highlightClueKeywords'] as bool? ?? true,
+      reducedMotion: json['reducedMotion'] as bool? ?? false,
+      hasCompletedOnboarding: json['hasCompletedOnboarding'] as bool? ?? false,
+      replayOnboardingRequested:
+          json['replayOnboardingRequested'] as bool? ?? false,
     );
   }
 }

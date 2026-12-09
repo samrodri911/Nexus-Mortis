@@ -17,3 +17,14 @@ class StorageException implements Exception {
       'StorageException($operation): $message'
       '${cause != null ? ' [cause: $cause]' : ''}';
 }
+
+/// Indica datos locales corruptos o estructuralmente incompatibles que deben
+/// sanearse sin confundirse con errores físicos/de conexión del almacenamiento.
+class StorageCorruptDataException extends StorageException {
+  const StorageCorruptDataException({
+    required super.operation,
+    required super.message,
+    super.cause,
+    super.stackTrace,
+  });
+}

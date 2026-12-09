@@ -84,7 +84,7 @@ void main() {
       expect(find.text('Solo una persona estuvo en la Habitación del Hotel.'), findsOneWidget);
 
       // La altura debe haber aumentado considerablemente (estado EXPANDED)
-      final RenderBox box = tester.renderObject(find.byType(AnimatedContainer));
+      final RenderBox box = tester.renderObject(find.byType(AnimatedContainer).first);
       expect(box.size.height, greaterThan(150.0));
 
       // Tocar nuevamente para colapsar
@@ -92,7 +92,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Vuelve a estar colapsado a 46px
-      final RenderBox collapsedBox = tester.renderObject(find.byType(AnimatedContainer));
+      final RenderBox collapsedBox =
+          tester.renderObject(find.byType(AnimatedContainer).first);
       expect(collapsedBox.size.height, equals(46.0));
     });
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 
 /// Barra contextual de sellado y confirmación del sospechoso seleccionado.
@@ -30,12 +31,13 @@ class ConfirmationPanel extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: controller.version,
       builder: (context, _, _) {
+        final animFast = effectiveDuration(context, NexusTokens.animFast);
         final suspect = controller.selectedSuspect;
         if (suspect == null) {
           return Container(
             width: double.infinity,
-            constraints: const BoxConstraints(minHeight: 50),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            height: 54,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: const BoxDecoration(
               color: NexusColors.deskWalnut,
               border: Border(
@@ -95,8 +97,8 @@ class ConfirmationPanel extends StatelessWidget {
 
         return Container(
           width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 50),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          height: 54,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: const BoxDecoration(
             color: NexusColors.deskWalnut,
             border: Border(
@@ -147,30 +149,34 @@ class ConfirmationPanel extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              if (!alreadyConfirmed)
-                _SealActionButton(
-                  icon: Icons.check_rounded,
-                  label: 'Confirmar',
-                  enabled: canConfirm,
-                  accent: NexusColors.brassPrimary,
-                  onTap: () {
-                    final ok = controller.confirmSelectedSuspect();
-                    if (ok) {
-                      NexusAudioService.instance.playSfx(NexusSfx.confirm);
-                    }
-                  },
-                ),
-              if (alreadyConfirmed)
-                _SealActionButton(
-                  icon: Icons.undo_rounded,
-                  label: 'Deshacer',
-                  enabled: true,
-                  accent: NexusColors.waxBright,
-                  onTap: () {
-                    NexusAudioService.instance.playSfx(NexusSfx.select);
-                    controller.unconfirmSuspect(suspect.id);
-                  },
-                ),
+              AnimatedSwitcher(
+                duration: animFast,
+                child: !alreadyConfirmed
+                    ? _SealActionButton(
+                        key: const ValueKey('confirm'),
+                        icon: Icons.check_rounded,
+                        label: 'Confirmar',
+                        enabled: canConfirm,
+                        accent: NexusColors.brassPrimary,
+                        onTap: () {
+                          final ok = controller.confirmSelectedSuspect();
+                          if (ok) {
+                            NexusAudioService.instance.playSfx(NexusSfx.confirm);
+                          }
+                        },
+                      )
+                    : _SealActionButton(
+                        key: const ValueKey('unconfirm'),
+                        icon: Icons.undo_rounded,
+                        label: 'Deshacer',
+                        enabled: true,
+                        accent: NexusColors.waxBright,
+                        onTap: () {
+                          NexusAudioService.instance.playSfx(NexusSfx.select);
+                          controller.unconfirmSuspect(suspect.id);
+                        },
+                      ),
+              ),
             ],
           ),
         );
@@ -181,6 +187,7 @@ class ConfirmationPanel extends StatelessWidget {
 
 class _SealActionButton extends StatelessWidget {
   const _SealActionButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.enabled,
@@ -203,7 +210,7 @@ class _SealActionButton extends StatelessWidget {
         onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
         child: AnimatedContainer(
-          duration: NexusTokens.animFast,
+          duration: effectiveDuration(context, NexusTokens.animFast),
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(

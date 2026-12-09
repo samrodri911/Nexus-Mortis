@@ -13,6 +13,9 @@ class GameResult {
     required this.mistakes,
     required this.duration,
     required this.difficulty,
+    this.newStarsEarned = 0,
+    this.isReplay = false,
+    this.achievementCoinsEarned = 0,
   });
 
   final String caseId;
@@ -24,6 +27,9 @@ class GameResult {
   final int mistakes;
   final Duration duration;
   final PuzzleDifficulty difficulty;
+  final int newStarsEarned;
+  final bool isReplay;
+  final int achievementCoinsEarned;
 
   GameResult copyWith({
     String? caseId,
@@ -35,6 +41,9 @@ class GameResult {
     int? mistakes,
     Duration? duration,
     PuzzleDifficulty? difficulty,
+    int? newStarsEarned,
+    bool? isReplay,
+    int? achievementCoinsEarned,
   }) {
     return GameResult(
       caseId: caseId ?? this.caseId,
@@ -46,10 +55,15 @@ class GameResult {
       mistakes: mistakes ?? this.mistakes,
       duration: duration ?? this.duration,
       difficulty: difficulty ?? this.difficulty,
+      newStarsEarned: newStarsEarned ?? this.newStarsEarned,
+      isReplay: isReplay ?? this.isReplay,
+      achievementCoinsEarned:
+          achievementCoinsEarned ?? this.achievementCoinsEarned,
     );
   }
 
   factory GameResult.fromJson(Map<String, dynamic> json) {
+    final stars = json['stars'] as int? ?? 0;
     return GameResult(
       caseId: json['caseId'] as String,
       caseOrigin: CaseOrigin.values.firstWhere(
@@ -57,7 +71,7 @@ class GameResult {
         orElse: () => CaseOrigin.campaign,
       ),
       solved: json['solved'] as bool? ?? false,
-      stars: json['stars'] as int? ?? 0,
+      stars: stars,
       coinsEarned: json['coinsEarned'] as int? ?? 0,
       hintsUsed: json['hintsUsed'] as int? ?? 0,
       mistakes: json['mistakes'] as int? ?? 0,
@@ -66,6 +80,9 @@ class GameResult {
         (e) => e.name == json['difficulty'],
         orElse: () => PuzzleDifficulty.easy,
       ),
+      newStarsEarned: json['newStarsEarned'] as int? ?? stars,
+      isReplay: json['isReplay'] as bool? ?? false,
+      achievementCoinsEarned: json['achievementCoinsEarned'] as int? ?? 0,
     );
   }
 
@@ -80,6 +97,9 @@ class GameResult {
       'mistakes': mistakes,
       'durationMs': duration.inMilliseconds,
       'difficulty': difficulty.name,
+      'newStarsEarned': newStarsEarned,
+      'isReplay': isReplay,
+      'achievementCoinsEarned': achievementCoinsEarned,
     };
   }
 
@@ -96,7 +116,10 @@ class GameResult {
           hintsUsed == other.hintsUsed &&
           mistakes == other.mistakes &&
           duration == other.duration &&
-          difficulty == other.difficulty;
+          difficulty == other.difficulty &&
+          newStarsEarned == other.newStarsEarned &&
+          isReplay == other.isReplay &&
+          achievementCoinsEarned == other.achievementCoinsEarned;
 
   @override
   int get hashCode =>
@@ -108,7 +131,10 @@ class GameResult {
       hintsUsed.hashCode ^
       mistakes.hashCode ^
       duration.hashCode ^
-      difficulty.hashCode;
+      difficulty.hashCode ^
+      newStarsEarned.hashCode ^
+      isReplay.hashCode ^
+      achievementCoinsEarned.hashCode;
 
   @override
   String toString() {

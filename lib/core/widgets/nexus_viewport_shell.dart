@@ -82,25 +82,27 @@ class NexusViewportShell extends StatelessWidget {
         );
 
         return SizedBox.expand(
-          child: DeskAtmosphereBackground(
-            child: Center(
-              child: Container(
-                key: shellFrameKey,
-                width: shellWidth,
-                height: viewportHeight,
-                decoration: BoxDecoration(
-                  color: NexusColors.deskMahogany,
-                  boxShadow: NexusTokens.shadowDossier,
-                ),
-                foregroundDecoration: BoxDecoration(
-                  border: Border.symmetric(
-                    vertical: BorderSide(
-                      color: NexusColors.brassBurnished.withAlpha(140),
-                      width: 1.0,
+          child: RepaintBoundary(
+            child: DeskAtmosphereBackground(
+              child: Center(
+                child: Container(
+                  key: shellFrameKey,
+                  width: shellWidth,
+                  height: viewportHeight,
+                  decoration: BoxDecoration(
+                    color: NexusColors.deskMahogany,
+                    boxShadow: NexusTokens.shadowDossier,
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    border: Border.symmetric(
+                      vertical: BorderSide(
+                        color: NexusColors.brassBurnished.withAlpha(140),
+                        width: 1.0,
+                      ),
                     ),
                   ),
+                  child: ClipRect(child: framedChild),
                 ),
-                child: ClipRect(child: framedChild),
               ),
             ),
           ),

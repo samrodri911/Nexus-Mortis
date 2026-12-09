@@ -258,7 +258,7 @@ class ClueTextFormatter {
   }
 
   /// Contrae `a + el -> al` respetando los artículos definidos `la`, `los`, `las` y nombres propios.
-  String _prepA(String target) {
+  static String prepA(String target) {
     if (target.startsWith('el ')) {
       return 'al ${target.substring(3)}';
     }
@@ -266,12 +266,16 @@ class ClueTextFormatter {
   }
 
   /// Contrae `de + el -> del` respetando los artículos definidos `la`, `los`, `las` y nombres propios.
-  String _prepDe(String target) {
+  static String prepDe(String target) {
     if (target.startsWith('el ')) {
       return 'del ${target.substring(3)}';
     }
     return 'de $target';
   }
+
+  String _prepA(String target) => prepA(target);
+
+  String _prepDe(String target) => prepDe(target);
 
   /// Formatea referencias comparativas en `differentRow` / `differentColumn`
   /// ("a la del Escritorio", "a la de la Cama", "a la de Juan").

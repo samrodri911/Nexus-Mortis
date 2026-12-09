@@ -1,4 +1,5 @@
 import 'package:nexus_mortis/game/puzzles/validation/case_rejection_reason.dart';
+import 'package:nexus_mortis/game/puzzles/validation/human_deduction_replay.dart';
 
 /// Resultado detallado de la validación estricta de un [CaseData].
 class CaseValidationResult {
@@ -6,11 +7,17 @@ class CaseValidationResult {
     required this.isValid,
     this.rejectionReason,
     this.details,
+    this.simulationResult,
   });
 
   /// Caso 100% válido y aprobado para gameplay.
-  factory CaseValidationResult.valid() {
-    return const CaseValidationResult(isValid: true);
+  factory CaseValidationResult.valid({
+    HumanDeductionReplayResult? simulationResult,
+  }) {
+    return CaseValidationResult(
+      isValid: true,
+      simulationResult: simulationResult,
+    );
   }
 
   /// Caso rechazado con motivo formal y descripción diagnóstica.
@@ -33,6 +40,9 @@ class CaseValidationResult {
 
   /// Detalles diagnósticos opcionales para debugging y reportes.
   final String? details;
+
+  /// Resultado de la simulación deductiva humana cuando la validación es exitosa.
+  final HumanDeductionReplayResult? simulationResult;
 
   @override
   String toString() {

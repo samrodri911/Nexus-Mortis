@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/achievements/models/achievement_definition.dart';
 import 'package:nexus_mortis/game/results/models/game_result.dart';
@@ -33,6 +34,7 @@ class _ResultsPageState extends State<ResultsPage>
   late final CurvedAnimation _achievementsSlide;
   late final CurvedAnimation _buttonFade;
   bool _playedAchievementSfx = false;
+  bool _checkedReducedMotion = false;
 
   void _onAnimationProgress() {
     if (!_playedAchievementSfx &&
@@ -40,6 +42,18 @@ class _ResultsPageState extends State<ResultsPage>
         _animController.value >= 0.72) {
       _playedAchievementSfx = true;
       NexusAudioService.instance.playSfx(NexusSfx.confirm);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_checkedReducedMotion) {
+      _checkedReducedMotion = true;
+      if (isReducedMotion(context) && _animController.value < 1.0) {
+        _animController.value = 1.0;
+        _onAnimationProgress();
+      }
     }
   }
 
@@ -93,9 +107,35 @@ class _ResultsPageState extends State<ResultsPage>
   }
 
   String _formatDuration(Duration duration) {
+    final hours = duration.inHours;
     final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
     final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    if (hours > 0) {
+      return '$hours:$minutes:$seconds';
+    }
     return '$minutes:$seconds';
+  }
+
+  String _formatCaseLabel(String caseId) {
+    final match = RegExp(r'^case_(\d+)$', caseSensitive: false).firstMatch(caseId);
+    if (match != null) {
+      final number = int.parse(match.group(1)!);
+      return 'Expediente #${number.toString().padLeft(2, '0')}';
+    }
+    return 'Expediente: ${caseId.toUpperCase()}';
+  }
+
+  String _formatStarsRewardLabel(GameResult res) {
+    if (!res.isReplay) {
+      final unit = res.stars == 1 ? 'Estrella' : 'Estrellas';
+      return '+${res.stars} $unit';
+    }
+    if (res.newStarsEarned > 0) {
+      final unit =
+          res.newStarsEarned == 1 ? 'Estrella nueva' : 'Estrellas nuevas';
+      return '+${res.newStarsEarned} $unit';
+    }
+    return 'Récord mantenido';
   }
 
   @override
@@ -153,7 +193,7 @@ class _ResultsPageState extends State<ResultsPage>
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Expediente: ${res.caseId.toUpperCase()}',
+                              _formatCaseLabel(res.caseId),
                               style: NexusTokens.archivalCode.copyWith(
                                 color: NexusColors.textMuted,
                               ),
@@ -294,6 +334,27 @@ class _ResultsPageState extends State<ResultsPage>
                                   ),
                                 ],
                               ),
+                              if (res.achievementCoinsEarned > 0)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.military_tech_rounded,
+                                      color: NexusColors.emeraldBright,
+                                      size: 19,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        '+${res.achievementCoinsEarned} Logros',
+                                        style: NexusTokens.dossierTitle.copyWith(
+                                          color: NexusColors.emeraldBright,
+                                          fontSize: 14.5,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -305,7 +366,7 @@ class _ResultsPageState extends State<ResultsPage>
                                   const SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
-                                      '+${res.stars} Estrellas',
+                                      _formatStarsRewardLabel(res),
                                       style: NexusTokens.dossierTitle.copyWith(
                                         color: NexusColors.brassBright,
                                         fontSize: 14.5,
@@ -362,6 +423,31 @@ class _ResultsPageState extends State<ResultsPage>
                                         ],
                                       ),
                                     ),
+                                    if (ach.rewardCoins > 0) ...[
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: NexusColors.deskAbyss,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: NexusColors.brassBurnished,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '+${ach.rewardCoins}',
+                                          style: const TextStyle(
+                                            color: NexusColors.brassBright,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               );
@@ -373,8 +459,17 @@ class _ResultsPageState extends State<ResultsPage>
                       const SizedBox(height: 24),
 
                       // 6. Botón Continuar
-                      FadeTransition(
-                        opacity: _buttonFade,
+                      AnimatedBuilder(
+                        animation: _buttonFade,
+                        builder: (context, child) {
+                          return IgnorePointer(
+                            ignoring: _buttonFade.value < 0.5,
+                            child: FadeTransition(
+                              opacity: _buttonFade,
+                              child: child,
+                            ),
+                          );
+                        },
                         child: SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(

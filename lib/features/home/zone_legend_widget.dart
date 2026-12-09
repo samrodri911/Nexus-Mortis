@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/game/board/models/zone_visual_theme.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_data.dart';
 
@@ -64,7 +65,10 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
       if (tabContext != null) {
         Scrollable.ensureVisible(
           tabContext,
-          duration: const Duration(milliseconds: 250),
+          duration: effectiveDuration(
+            context,
+            const Duration(milliseconds: 250),
+          ),
           curve: Curves.easeInOutCubic,
           alignment: 0.5,
         );
@@ -89,7 +93,7 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
 
     return Container(
       width: double.infinity,
-      constraints: const BoxConstraints(minHeight: 46),
+      constraints: const BoxConstraints(minHeight: 50),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: const BoxDecoration(
         color: NexusColors.deskMahogany,
@@ -112,7 +116,7 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
 
             return Padding(
               key: key,
-              padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 2),
               child: Material(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
@@ -120,10 +124,13 @@ class _ZoneLegendWidgetState extends State<ZoneLegendWidget> {
                   onTap: () => _onTabTapped(zone.id),
                   borderRadius: BorderRadius.circular(8),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
+                    duration: effectiveDuration(
+                      context,
+                      const Duration(milliseconds: 180),
+                    ),
                     curve: Curves.easeOutQuad,
                     constraints: const BoxConstraints(
-                      minHeight: 40,
+                      minHeight: 44,
                       minWidth: 44,
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

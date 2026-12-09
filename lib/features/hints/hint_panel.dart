@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
+import 'package:nexus_mortis/game/hints/models/hint_result.dart';
 import 'package:nexus_mortis/game/hints/models/hint_type.dart';
 import 'package:nexus_mortis/game/hints/services/hint_economy_service.dart';
 import 'package:nexus_mortis/game/progression/progression_service.dart';
@@ -19,6 +21,11 @@ class HintPanel extends StatefulWidget {
     required this.boardController,
     required this.validationService,
     required this.caseData,
+    this.getPurchasedHints,
+    this.getReviewedClueIds,
+    this.onHintDismissed,
+    this.isExpanded,
+    this.onExpandedChanged,
   });
 
   final HintEconomyService economyService;
@@ -26,103 +33,164 @@ class HintPanel extends StatefulWidget {
   final BoardController boardController;
   final ValidationService validationService;
   final CaseData caseData;
+  final List<String> Function()? getPurchasedHints;
+  final Set<String> Function()? getReviewedClueIds;
+  final ValueChanged<HintResult>? onHintDismissed;
+  final bool? isExpanded;
+  final ValueChanged<bool>? onExpandedChanged;
 
   @override
   State<HintPanel> createState() => _HintPanelState();
 }
 
 class _HintPanelState extends State<HintPanel> {
-  bool _isExpanded = false;
+  bool _localExpanded = false;
+  bool _isProcessingHint = false;
+  final List<String> _localFallbackHints = [];
 
-  void _buyHint(BuildContext context, HintType type) {
-    final state = widget.boardController.exportPlayerState();
-    final result = widget.economyService.buyHint(
-      type,
-      widget.caseData,
-      state,
-      widget.validationService,
-    );
+  bool get _isExpanded => widget.isExpanded ?? _localExpanded;
 
-    if (result == null) {
-      NexusAudioService.instance.playSfx(NexusSfx.error);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No tienes suficientes monedas.'),
-          backgroundColor: NexusColors.waxCrimson,
-        ),
-      );
-      return;
+  void _setExpanded(bool expanded) {
+    if (widget.onExpandedChanged != null) {
+      widget.onExpandedChanged!(expanded);
+    } else {
+      setState(() {
+        _localExpanded = expanded;
+      });
     }
+  }
 
-    NexusAudioService.instance.playSfx(NexusSfx.paper);
-    setState(() {
-      _isExpanded = false;
-    });
+  int _costForType(HintType type) {
+    switch (type) {
+      case HintType.soft:
+        return widget.economyService.costs.soft;
+      case HintType.medium:
+        return widget.economyService.costs.medium;
+      case HintType.reveal:
+        return widget.economyService.costs.reveal;
+    }
+  }
 
-    showDialog(
-      context: context,
-      builder: (context) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          child: BrassCornerFrame(
-            backgroundColor: NexusColors.deskWalnut,
-            accentColor: NexusColors.brassPrimary,
-            padding: const EdgeInsets.all(20),
-            shadows: NexusTokens.shadowDossier,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Row(
-                  children: [
-                    WaxSealBadge(
-                      size: 36,
-                      color: NexusColors.waxCrimson,
-                      rimColor: NexusColors.brassBright,
-                      icon: Icons.lightbulb_rounded,
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Informe del Informador',
-                        style: NexusTokens.displayMedium,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: NexusColors.parchmentBase,
-                    borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
-                    border: Border.all(color: NexusColors.parchmentShadow),
-                  ),
-                  child: Text(
-                    result.message,
-                    style: NexusTokens.bodyPrimary.copyWith(
-                      color: NexusColors.inkCharcoal,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      NexusAudioService.instance.playSfx(NexusSfx.select);
-                      Navigator.of(context).pop();
-                    },
-                    child: const Text('Entendido'),
-                  ),
-                ),
-              ],
-            ),
+  Future<void> _buyHint(BuildContext context, HintType type) async {
+    if (_isProcessingHint) return;
+    _isProcessingHint = true;
+
+    try {
+      final cost = _costForType(type);
+      if (widget.progressionService.progress.coins < cost) {
+        NexusAudioService.instance.playSfx(NexusSfx.error);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No tienes suficientes monedas.'),
+            backgroundColor: NexusColors.waxCrimson,
           ),
         );
-      },
-    );
+        return;
+      }
+
+      final state = widget.boardController.exportPlayerState();
+      final previousHints =
+          widget.getPurchasedHints?.call() ?? _localFallbackHints;
+      final reviewedClueIds = widget.getReviewedClueIds?.call() ?? const <String>{};
+
+      final result = widget.economyService.buyHint(
+        type,
+        widget.caseData,
+        state,
+        widget.validationService,
+        previousHints: previousHints,
+        reviewedClueIds: reviewedClueIds,
+      );
+
+      if (result == null) {
+        NexusAudioService.instance.playSfx(NexusSfx.error);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo generar la ayuda en este momento.'),
+            backgroundColor: NexusColors.waxCrimson,
+          ),
+        );
+        return;
+      }
+
+      if (widget.getPurchasedHints == null && result.isActionable) {
+        _localFallbackHints.add(result.message);
+      }
+
+      NexusAudioService.instance.playSfx(NexusSfx.paper);
+      _setExpanded(false);
+
+      await showDialog<void>(
+        context: context,
+        builder: (context) {
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            child: BrassCornerFrame(
+              backgroundColor: NexusColors.deskWalnut,
+              accentColor: NexusColors.brassPrimary,
+              padding: const EdgeInsets.all(20),
+              shadows: NexusTokens.shadowDossier,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Row(
+                    children: [
+                      WaxSealBadge(
+                        size: 36,
+                        color: NexusColors.waxCrimson,
+                        rimColor: NexusColors.brassBright,
+                        icon: Icons.lightbulb_rounded,
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Informe del Informador',
+                          style: NexusTokens.displayMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: NexusColors.parchmentBase,
+                      borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+                      border: Border.all(color: NexusColors.parchmentShadow),
+                    ),
+                    child: Text(
+                      result.message,
+                      style: NexusTokens.bodyPrimary.copyWith(
+                        color: NexusColors.inkCharcoal,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        NexusAudioService.instance.playSfx(NexusSfx.select);
+                        Navigator.of(context).pop();
+                      },
+                      child: const Text('Entendido'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+
+      if (mounted) {
+        widget.onHintDismissed?.call(result);
+      }
+    } finally {
+      _isProcessingHint = false;
+    }
   }
 
   @override
@@ -130,10 +198,16 @@ class _HintPanelState extends State<HintPanel> {
     return ValueListenableBuilder(
       valueListenable: widget.progressionService.progressNotifier,
       builder: (context, progress, _) {
-        final currentHeight = _isExpanded ? 122.0 : 38.0;
+        final expanded = _isExpanded;
+        final currentHeight = expanded ? 128.0 : 44.0;
+        final panelDuration = effectiveDuration(
+          context,
+          const Duration(milliseconds: 250),
+        );
+        final fastDuration = effectiveDuration(context, NexusTokens.animFast);
 
         return AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
+          duration: panelDuration,
           curve: Curves.easeInOutCubic,
           width: double.infinity,
           height: currentHeight,
@@ -142,11 +216,11 @@ class _HintPanelState extends State<HintPanel> {
             color: NexusColors.deskWalnut,
             border: Border(
               bottom: BorderSide(
-                color: _isExpanded ? NexusColors.brassBurnished : NexusColors.deskBorder,
+                color: expanded ? NexusColors.brassBurnished : NexusColors.deskBorder,
                 width: 1.2,
               ),
             ),
-            boxShadow: _isExpanded ? NexusTokens.shadowLow : null,
+            boxShadow: expanded ? NexusTokens.shadowLow : null,
           ),
           child: SingleChildScrollView(
             physics: const NeverScrollableScrollPhysics(),
@@ -156,14 +230,12 @@ class _HintPanelState extends State<HintPanel> {
                 InkWell(
                   onTap: () {
                     NexusAudioService.instance.playSfx(NexusSfx.paper);
-                    setState(() {
-                      _isExpanded = !_isExpanded;
-                    });
+                    _setExpanded(!expanded);
                   },
                   child: Container(
-                    height: 38,
+                    height: 44,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    color: _isExpanded ? NexusColors.deskCedar : NexusColors.deskWalnut,
+                    color: expanded ? NexusColors.deskCedar : NexusColors.deskWalnut,
                     child: Row(
                       children: [
                         Container(
@@ -185,12 +257,16 @@ class _HintPanelState extends State<HintPanel> {
                                 size: 14,
                               ),
                               const SizedBox(width: 5),
-                              Text(
-                                '${progress.coins}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12,
-                                  color: NexusColors.brassBright,
+                              AnimatedSwitcher(
+                                duration: fastDuration,
+                                child: Text(
+                                  '${progress.coins}',
+                                  key: ValueKey(progress.coins),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                    color: NexusColors.brassBright,
+                                  ),
                                 ),
                               ),
                             ],
@@ -204,23 +280,25 @@ class _HintPanelState extends State<HintPanel> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            _isExpanded ? 'Toca para ocultar' : 'Consultar opciones',
+                            expanded ? 'Toca para ocultar' : 'Consultar opciones',
                             style: NexusTokens.bodySecondary.copyWith(fontSize: 11),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        Icon(
-                          _isExpanded
-                              ? Icons.keyboard_arrow_up_rounded
-                              : Icons.keyboard_arrow_down_rounded,
-                          color: NexusColors.brassBright,
-                          size: 20,
+                        AnimatedRotation(
+                          turns: expanded ? 0.5 : 0.0,
+                          duration: fastDuration,
+                          child: const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            color: NexusColors.brassBright,
+                            size: 20,
+                          ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                if (_isExpanded)
+                if (expanded)
                   Container(
                     height: 84,
                     padding: const EdgeInsets.fromLTRB(10, 5, 10, 7),

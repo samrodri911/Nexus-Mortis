@@ -4,6 +4,7 @@ import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/services/nexus_settings_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_clue_data.dart';
@@ -23,21 +24,39 @@ class CluePanel extends StatefulWidget {
     this.caseData,
     this.reviewedCluesListenable,
     this.onToggleClueReviewed,
+    this.isExpanded,
+    this.onExpandedChanged,
+    this.maxExpandedHeightOverride,
   });
 
   final BoardController controller;
   final CaseData? caseData;
   final ValueListenable<Set<String>>? reviewedCluesListenable;
   final ValueChanged<String>? onToggleClueReviewed;
+  final bool? isExpanded;
+  final ValueChanged<bool>? onExpandedChanged;
+  final double? maxExpandedHeightOverride;
 
   @override
   State<CluePanel> createState() => _CluePanelState();
 }
 
 class _CluePanelState extends State<CluePanel> {
-  bool _isExpanded = false;
+  bool _localExpanded = false;
   bool _showDescription = false;
   final Set<String> _localReviewedClueIds = {};
+
+  bool get _isExpanded => widget.isExpanded ?? _localExpanded;
+
+  void _setExpanded(bool expanded) {
+    if (widget.onExpandedChanged != null) {
+      widget.onExpandedChanged!(expanded);
+    } else {
+      setState(() {
+        _localExpanded = expanded;
+      });
+    }
+  }
 
   Set<String> get _reviewedClueIds =>
       widget.reviewedCluesListenable?.value ?? _localReviewedClueIds;
@@ -68,12 +87,19 @@ class _CluePanelState extends State<CluePanel> {
     final totalClues = globalRulesCount + clues.length;
     final countLabel = totalClues == 1 ? '1 disponible' : '$totalClues disponibles';
 
+    final expanded = _isExpanded;
     final screenH = MediaQuery.sizeOf(context).height;
-    final maxExpandedH = (screenH * 0.34).clamp(185.0, 260.0);
-    final currentHeight = _isExpanded ? maxExpandedH : 46.0;
+    final defaultExpandedH = (screenH * 0.34).clamp(185.0, 260.0);
+    final maxExpandedH = widget.maxExpandedHeightOverride ?? defaultExpandedH;
+    final currentHeight = expanded ? maxExpandedH : 46.0;
+    final panelDuration = effectiveDuration(
+      context,
+      const Duration(milliseconds: 250),
+    );
+    final fastDuration = effectiveDuration(context, NexusTokens.animFast);
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
+      duration: panelDuration,
       curve: Curves.easeInOutCubic,
       width: double.infinity,
       height: currentHeight,
@@ -82,11 +108,11 @@ class _CluePanelState extends State<CluePanel> {
         color: NexusColors.deskWalnut,
         border: Border(
           top: BorderSide(
-            color: _isExpanded ? NexusColors.brassPrimary : NexusColors.deskBorder,
+            color: expanded ? NexusColors.brassPrimary : NexusColors.deskBorder,
             width: 1.5,
           ),
         ),
-        boxShadow: _isExpanded
+        boxShadow: expanded
             ? [
                 const BoxShadow(
                   color: Color(0x88000000),
@@ -99,106 +125,150 @@ class _CluePanelState extends State<CluePanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Cabecera táctil del expediente de pistas
-          InkWell(
-            onTap: () {
-              NexusAudioService.instance.playSfx(NexusSfx.paper);
-              setState(() {
-                _isExpanded = !_isExpanded;
-              });
-            },
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              color: _isExpanded ? NexusColors.deskCedar : NexusColors.deskWalnut,
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.description_outlined,
-                    color: NexusColors.brassBright,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'PISTAS',
-                    style: NexusTokens.hudLabel,
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        color: NexusColors.deskAbyss,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: NexusColors.brassBurnished,
-                          width: 1.0,
-                        ),
-                      ),
-                      child: Text(
-                        countLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: NexusColors.brassBright,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (_isExpanded && caseData != null && caseData.description.isNotEmpty) ...[
-                    InkWell(
+          // Cabecera táctil desacoplada del botón auxiliar "Ver Caso"
+          Container(
+            height: 44,
+            color: expanded ? NexusColors.deskCedar : NexusColors.deskWalnut,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
                       onTap: () {
                         NexusAudioService.instance.playSfx(NexusSfx.paper);
-                        setState(() {
-                          _showDescription = !_showDescription;
-                        });
+                        _setExpanded(!expanded);
                       },
-                      borderRadius: BorderRadius.circular(4),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      child: Container(
+                        height: 44,
+                        padding: const EdgeInsets.only(left: 14, right: 8),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              _showDescription
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.menu_book_rounded,
-                              color: NexusColors.brassPrimary,
-                              size: 13,
+                            const Icon(
+                              Icons.description_outlined,
+                              color: NexusColors.brassBright,
+                              size: 18,
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _showDescription ? 'Ocultar Caso' : 'Ver Caso',
-                              style: const TextStyle(
-                                color: NexusColors.brassPrimary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                            const SizedBox(width: 8),
+                            const Text(
+                              'PISTAS',
+                              style: NexusTokens.hudLabel,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: NexusColors.deskAbyss,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: NexusColors.brassBurnished,
+                                    width: 1.0,
+                                  ),
+                                ),
+                                child: Text(
+                                  countLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: NexusColors.brassBright,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                  ],
-                  Icon(
-                    _isExpanded
-                        ? Icons.keyboard_arrow_down_rounded
-                        : Icons.keyboard_arrow_up_rounded,
-                    color: NexusColors.brassBright,
-                    size: 22,
                   ),
-                ],
-              ),
+                ),
+                if (expanded &&
+                    caseData != null &&
+                    caseData.description.isNotEmpty)
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () {
+                        NexusAudioService.instance.playSfx(NexusSfx.paper);
+                        setState(() {
+                          _showDescription = !_showDescription;
+                        });
+                      },
+                      borderRadius: BorderRadius.circular(6),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 40,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _showDescription
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.menu_book_rounded,
+                                color: NexusColors.brassPrimary,
+                                size: 14,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _showDescription ? 'Ocultar Caso' : 'Ver Caso',
+                                style: const TextStyle(
+                                  color: NexusColors.brassPrimary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      NexusAudioService.instance.playSfx(NexusSfx.paper);
+                      _setExpanded(!expanded);
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 10, left: 6),
+                        child: AnimatedRotation(
+                          turns: expanded ? 0.5 : 0.0,
+                          duration: fastDuration,
+                          child: const Icon(
+                            Icons.keyboard_arrow_up_rounded,
+                            color: NexusColors.brassBright,
+                            size: 22,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
 
           // Lista desplegable de declaraciones y reglas
-          if (_isExpanded)
+          if (expanded)
             Expanded(
               child: ValueListenableBuilder<NexusSettings>(
                 valueListenable: NexusSettingsService.instance.notifier,
@@ -239,28 +309,42 @@ class _CluePanelState extends State<CluePanel> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 7),
                         children: [
-                          if (_showDescription && caseData != null) ...[
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(10),
-                              margin: const EdgeInsets.only(bottom: 7),
-                              decoration: BoxDecoration(
-                                color: NexusColors.parchmentBase,
-                                borderRadius:
-                                    BorderRadius.circular(NexusTokens.radiusSm),
-                                border: Border.all(
-                                    color: NexusColors.parchmentShadow),
-                              ),
-                              child: Text(
-                                caseData.description,
-                                style: NexusTokens.bodyPrimary.copyWith(
-                                  color: NexusColors.inkCharcoal,
-                                  fontSize: 12,
-                                  fontStyle: FontStyle.italic,
-                                ),
+                          AnimatedSize(
+                            duration: fastDuration,
+                            curve: Curves.easeOutCubic,
+                            child: (_showDescription && caseData != null)
+                                ? Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(10),
+                                    margin: const EdgeInsets.only(bottom: 7),
+                                    decoration: BoxDecoration(
+                                      color: NexusColors.parchmentBase,
+                                      borderRadius: BorderRadius.circular(
+                                          NexusTokens.radiusSm),
+                                      border: Border.all(
+                                          color: NexusColors.parchmentShadow),
+                                    ),
+                                    child: Text(
+                                      caseData.description,
+                                      style: NexusTokens.bodyPrimary.copyWith(
+                                        color: NexusColors.inkCharcoal,
+                                        fontSize: 12,
+                                        fontStyle: FontStyle.italic,
+                                      ),
+                                    ),
+                                  )
+                                : const SizedBox(width: double.infinity),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 5),
+                            child: Text(
+                              'Toca cualquier regla o declaración para tacharla como revisada.',
+                              style: NexusTokens.bodySecondary.copyWith(
+                                fontSize: 10.5,
+                                color: NexusColors.textMuted,
                               ),
                             ),
-                          ],
+                          ),
 
                           if (caseData != null &&
                               caseData.globalRules.isNotEmpty)
@@ -281,30 +365,39 @@ class _CluePanelState extends State<CluePanel> {
 
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 6),
-                                child: GestureDetector(
-                                  onTap: () => _toggleReviewed(ruleKey),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 7,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: () => _toggleReviewed(ruleKey),
+                                    borderRadius: BorderRadius.circular(
+                                      NexusTokens.radiusSm,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: isReviewed
-                                          ? NexusColors.deskMahogany
-                                          : const Color(0xFF17272B),
-                                      borderRadius: BorderRadius.circular(
-                                          NexusTokens.radiusSm),
-                                      border: Border.all(
-                                        color: isReviewed
-                                            ? NexusColors.deskBorder
-                                            : NexusColors.tealRule,
-                                        width: 1.2,
+                                    child: AnimatedContainer(
+                                      duration: fastDuration,
+                                      constraints: const BoxConstraints(
+                                        minHeight: 44,
                                       ),
-                                    ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isReviewed
+                                            ? NexusColors.deskMahogany
+                                            : const Color(0xFF17272B),
+                                        borderRadius: BorderRadius.circular(
+                                            NexusTokens.radiusSm),
+                                        border: Border.all(
+                                          color: isReviewed
+                                              ? NexusColors.deskBorder
+                                              : NexusColors.tealRule,
+                                          width: 1.2,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
                                         Container(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 6,
@@ -369,7 +462,8 @@ class _CluePanelState extends State<CluePanel> {
                                     ),
                                   ),
                                 ),
-                              );
+                              ),
+                            );
                             }),
 
                           ...clues.asMap().entries.map((entry) {
@@ -473,19 +567,26 @@ class _SuspectClueCardWidget extends StatelessWidget {
                 ? NexusColors.waxCrimson
                 : profile.accentColor.withAlpha(135);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
-          border: Border.all(
-            color: borderColor,
-            width: isHighlighted ? 1.4 : 1.0,
+    final animFast = effectiveDuration(context, NexusTokens.animFast);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+        child: AnimatedContainer(
+          duration: animFast,
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+            border: Border.all(
+              color: borderColor,
+              width: isHighlighted ? 1.4 : 1.0,
+            ),
           ),
-        ),
-        child: Row(
+          child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SuspectAvatarWidget(
@@ -566,6 +667,7 @@ class _SuspectClueCardWidget extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

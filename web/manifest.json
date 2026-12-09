@@ -1,11 +1,11 @@
 {
-    "name": "nexus_mortis",
-    "short_name": "nexus_mortis",
+    "name": "Nexus Mortis",
+    "short_name": "Nexus Mortis",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#16110E",
+    "theme_color": "#16110E",
+    "description": "Juego offline de deducción espacial y casos de misterio detectivesco.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

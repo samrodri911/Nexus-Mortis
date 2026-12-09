@@ -115,12 +115,14 @@ class NexusAudioService with WidgetsBindingObserver {
 
   final Map<NexusSfx, NexusAudioPlayerHandle> _sfxPlayers = {};
   final Map<NexusSfx, Future<NexusAudioPlayerHandle?>> _loadingSfx = {};
+  final Map<NexusSfx, int> _sfxOpTokens = {};
   NexusAudioPlayerHandle? _bgmPlayer;
   bool _bgmActive = false;
   bool _pausedByLifecycle = false;
   bool _bgmPendingUnlock = false;
   bool _observerRegistered = false;
   bool _pointerRouteRegistered = false;
+  bool _disposed = false;
   int _bgmOpToken = 0;
 
   @visibleForTesting
@@ -166,19 +168,28 @@ class NexusAudioService with WidgetsBindingObserver {
   /// política de autoplay y el usuario acaba de realizar una interacción válida.
   @visibleForTesting
   void notifyUserGesture() {
-    if (!_bgmPendingUnlock) return;
+    if (!_bgmPendingUnlock || _disposed) return;
     _disarmAutoplayUnlock();
     final settings = _settingsService.current;
-    if (_bgmActive && settings.bgmEnabled && settings.bgmVolume > 0.01) {
-      unawaited(startInvestigationAmbience());
+    if (!_bgmActive || !settings.bgmEnabled || settings.bgmVolume <= 0.01) {
+      return;
     }
+    final player = _bgmPlayer;
+    if (player != null && player.hasAudioSource && !player.playing) {
+      unawaited(
+        player.setVolume(settings.bgmVolume.clamp(0.0, 1.0)).catchError((_) {}),
+      );
+      // Disparar play() en el mismo turno del evento para preservar transient activation en Safari.
+      _startPlaybackSafely(player, isBgm: true);
+      return;
+    }
+    unawaited(startInvestigationAmbience());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_skipAudio) return;
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.hidden ||
+    if (_skipAudio || _disposed) return;
+    if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _disarmAutoplayUnlock();
@@ -239,6 +250,7 @@ class NexusAudioService with WidgetsBindingObserver {
   }
 
   Future<NexusAudioPlayerHandle?> _acquireSfxPlayer(NexusSfx sfx) {
+    if (_disposed) return Future.value(null);
     final existing = _sfxPlayers[sfx];
     if (existing != null) return Future.value(existing);
     final inflight = _loadingSfx[sfx];
@@ -249,6 +261,10 @@ class NexusAudioService with WidgetsBindingObserver {
       try {
         player = _playerFactory();
         await player.setAsset(sfx.assetPath);
+        if (_disposed) {
+          await player.dispose();
+          return null;
+        }
         _sfxPlayers[sfx] = player;
         return player;
       } catch (_) {
@@ -264,6 +280,7 @@ class NexusAudioService with WidgetsBindingObserver {
   }
 
   Future<void> playSfx(NexusSfx sfx, {bool haptic = true}) async {
+    if (_disposed) return;
     final settings = _settingsService.current;
 
     if (!_isWeb && haptic && settings.hapticsEnabled && !_skipAudio) {
@@ -279,15 +296,20 @@ class NexusAudioService with WidgetsBindingObserver {
     }
 
     _ensureLifecycleObserver();
+    final opToken = (_sfxOpTokens[sfx] ?? 0) + 1;
+    _sfxOpTokens[sfx] = opToken;
 
     try {
       final player = await _acquireSfxPlayer(sfx);
-      if (player == null) return;
+      if (player == null || _disposed || _sfxOpTokens[sfx] != opToken) return;
       if (player.playing) {
         await player.pause();
+        if (_disposed || _sfxOpTokens[sfx] != opToken) return;
       }
       await player.seek(Duration.zero);
+      if (_disposed || _sfxOpTokens[sfx] != opToken) return;
       await player.setVolume(settings.sfxVolume.clamp(0.0, 1.0));
+      if (_disposed || _sfxOpTokens[sfx] != opToken) return;
       _startPlaybackSafely(player, isBgm: false);
     } catch (_) {
       // Fallback silencioso si el dispositivo no dispone de salida de audio o aborta reproducción rápida
@@ -369,10 +391,12 @@ class NexusAudioService with WidgetsBindingObserver {
 
   /// Libera reproductores y observadores registrados.
   Future<void> dispose() async {
+    _disposed = true;
     _bgmActive = false;
     _pausedByLifecycle = false;
     _disarmAutoplayUnlock();
     _bgmOpToken++;
+    _sfxOpTokens.clear();
     _settingsService.notifier.removeListener(_syncWithSettings);
     if (_observerRegistered) {
       try {

@@ -3,11 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus_mortis/data/repositories/progress_repository.dart';
 import 'package:nexus_mortis/features/hints/hint_panel.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
+import 'package:nexus_mortis/game/board/models/tool_mode.dart';
 import 'package:nexus_mortis/game/clues/evaluators/clue_evaluator.dart';
 import 'package:nexus_mortis/game/clues/evaluators/spatial_clue_evaluator.dart';
 import 'package:nexus_mortis/game/hints/models/hint_cost.dart';
+import 'package:nexus_mortis/game/hints/models/hint_result.dart';
+import 'package:nexus_mortis/game/hints/models/hint_type.dart';
 import 'package:nexus_mortis/game/hints/services/hint_economy_service.dart';
 import 'package:nexus_mortis/game/hints/services/hint_service.dart';
+import 'package:nexus_mortis/game/player/models/player_board_state.dart';
 import 'package:nexus_mortis/game/progression/models/player_progress.dart';
 import 'package:nexus_mortis/game/progression/progression_service.dart';
 import 'package:nexus_mortis/game/puzzles/data/demo_case_001.dart';
@@ -21,6 +25,23 @@ class _FakeProgressRepo implements ProgressRepository {
   Future<PlayerProgress> loadProgress() async => PlayerProgress.empty();
   @override
   Future<void> saveProgress(PlayerProgress progress) async {}
+}
+
+class _FailingHintService extends HintService {
+  _FailingHintService()
+      : super(clueEvaluator: const ClueEvaluator(SpatialClueEvaluator()));
+
+  @override
+  HintResult generateHint(
+    HintType type,
+    CaseData caseData,
+    PlayerBoardState state,
+    ValidationService validationService, {
+    List<String> previousHints = const [],
+    Set<String> reviewedClueIds = const {},
+  }) {
+    throw StateError('Fallo simulado');
+  }
 }
 
 void main() {
@@ -57,7 +78,9 @@ void main() {
       );
     });
 
-    Widget createWidgetUnderTest() {
+    Widget createWidgetUnderTest({
+      ValueChanged<HintResult>? onHintDismissed,
+    }) {
       return MaterialApp(
         home: Scaffold(
           body: Column(
@@ -68,6 +91,7 @@ void main() {
                 boardController: controller,
                 validationService: validationService,
                 caseData: testCase,
+                onHintDismissed: onHintDismissed,
               ),
               const Expanded(child: SizedBox()),
             ],
@@ -89,11 +113,11 @@ void main() {
       expect(find.text('Evalúa marcas'), findsNothing);
       expect(find.text('Ubicación clave'), findsNothing);
 
-      // Altura inicial compacta (38px)
+      // Altura inicial compacta (44px)
       final containerFinder = find.byType(AnimatedContainer);
       expect(containerFinder, findsOneWidget);
       final RenderBox box = tester.renderObject(containerFinder);
-      expect(box.size.height, equals(38.0));
+      expect(box.size.height, equals(44.0));
     });
 
     testWidgets('Al pulsar la barra, HintPanel se expande y muestra las 3 ayudas con sus costos', (tester) async {
@@ -121,15 +145,15 @@ void main() {
 
       // Altura expandida
       final RenderBox box = tester.renderObject(find.byType(AnimatedContainer));
-      expect(box.size.height, equals(122.0));
+      expect(box.size.height, equals(128.0));
 
       // Tocar nuevamente para colapsar
       await tester.tap(find.text('AYUDAS'));
       await tester.pumpAndSettle();
 
-      // Vuelve a estar colapsado a 38px
+      // Vuelve a estar colapsado a 44px
       final RenderBox collapsedBox = tester.renderObject(find.byType(AnimatedContainer));
-      expect(collapsedBox.size.height, equals(38.0));
+      expect(collapsedBox.size.height, equals(44.0));
     });
 
     testWidgets('Comprar una ayuda descuenta monedas y colapsa el panel automáticamente', (tester) async {
@@ -156,8 +180,79 @@ void main() {
 
       // El panel se ha colapsado automáticamente devolviendo espacio al tablero
       final RenderBox box = tester.renderObject(find.byType(AnimatedContainer));
-      expect(box.size.height, equals(38.0));
+      expect(box.size.height, equals(44.0));
       expect(find.text('15'), findsOneWidget);
+    });
+
+    testWidgets('emite visualFocus vía onHintDismissed al cerrar diálogo y evita repetir pistas consecutivas', (tester) async {
+      final dismissedResults = <HintResult>[];
+      await tester.pumpWidget(
+        createWidgetUnderTest(onHintDismissed: dismissedResults.add),
+      );
+
+      // Marcar 1 candidato sin confirmar para Juan -> NO debe asumirse confirmado
+      controller.selectSuspect(testCase.suspects[0]);
+      controller.setToolMode(ToolMode.candidate);
+      final solPos = testCase.solution.suspectPositions[testCase.suspects[0].id]!;
+      controller.toggleMark(solPos.row, solPos.col);
+
+      // Primera ayuda Suave
+      await tester.tap(find.text('AYUDAS'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Suave'));
+      await tester.pumpAndSettle();
+      expect(find.text('Informe del Informador'), findsOneWidget);
+      await tester.tap(find.text('Entendido'));
+      await tester.pumpAndSettle();
+
+      expect(dismissedResults.length, 1);
+      expect(progressionService.progress.coins, equals(15));
+
+      // Segunda ayuda Suave no repite el mismo mensaje
+      await tester.tap(find.text('AYUDAS'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Suave'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Entendido'));
+      await tester.pumpAndSettle();
+
+      expect(dismissedResults.length, 2);
+      expect(dismissedResults[1].message, isNot(equals(dismissedResults[0].message)));
+      expect(progressionService.progress.coins, equals(10));
+    });
+
+    testWidgets('muestra SnackBar específico por saldo insuficiente y por error al generar ayuda', (tester) async {
+      // 1. Saldo insuficiente (coins = 20, Revelar = 30)
+      await tester.pumpWidget(createWidgetUnderTest());
+      await tester.tap(find.text('AYUDAS'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Revelar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No tienes suficientes monedas.'), findsOneWidget);
+      expect(progressionService.progress.coins, equals(20));
+
+      // Desmontar el Scaffold anterior para evitar cola de SnackBars
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+
+      // 2. Error generando ayuda con saldo suficiente
+      economyService = HintEconomyService(
+        progressionService: progressionService,
+        hintService: _FailingHintService(),
+        costs: const HintCost(soft: 5, medium: 15, reveal: 30),
+      );
+      await tester.pumpWidget(createWidgetUnderTest());
+      await tester.tap(find.text('AYUDAS'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Suave'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('No se pudo generar la ayuda en este momento.'),
+        findsOneWidget,
+      );
+      expect(progressionService.progress.coins, equals(20));
     });
   });
 }

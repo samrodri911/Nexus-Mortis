@@ -14,26 +14,35 @@ class WebActiveGameRepository implements ActiveGameRepository {
 
   @override
   Future<ActiveGameState?> loadGame() async {
-    final map = await _db.readMap(
-      WebStorageDatabase.activeGameStore,
-      _recordKey,
-      operation: 'loadGame',
-      errorMessage: 'No se pudo leer la partida guardada en el navegador.',
-    );
-    if (map == null) return null;
-
     try {
+      final map = await _db.readMap(
+        WebStorageDatabase.activeGameStore,
+        _recordKey,
+        operation: 'loadGame',
+        errorMessage: 'No se pudo leer la partida guardada en el navegador.',
+      );
+      if (map == null) return null;
       return ActiveGameJsonCodec.fromJson(map);
+    } on StorageCorruptDataException catch (e, st) {
+      debugPrint('[WebActiveGameRepository.loadGame] Raíz corrupta eliminada: $e\n$st');
+      await _clearCorruptSafely();
+      return null;
+    } on StorageException {
+      rethrow;
     } catch (e, st) {
       debugPrint('[WebActiveGameRepository.loadGame] Snapshot corrupto eliminado: $e\n$st');
-      try {
-        await clearGame();
-      } catch (clearErr, clearSt) {
-        debugPrint(
-          '[WebActiveGameRepository.loadGame] Error limpiando snapshot corrupto: $clearErr\n$clearSt',
-        );
-      }
+      await _clearCorruptSafely();
       return null;
+    }
+  }
+
+  Future<void> _clearCorruptSafely() async {
+    try {
+      await clearGame();
+    } catch (clearErr, clearSt) {
+      debugPrint(
+        '[WebActiveGameRepository.loadGame] Error limpiando snapshot corrupto: $clearErr\n$clearSt',
+      );
     }
   }
 

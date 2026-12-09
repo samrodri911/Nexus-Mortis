@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_mortis/game/clues/models/clue_type.dart';
 import 'package:nexus_mortis/game/clues/models/object_data.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_clue_data.dart';
 import 'package:nexus_mortis/game/clues/models/spatial_constraint.dart';

@@ -68,6 +68,7 @@ class _NexusBootstrapResult {
     required this.proceduralCaseService,
     required this.gameSessionService,
     required this.activeGameState,
+    this.isEphemeralSession = false,
   });
 
   final LocalStorageBundle storage;
@@ -77,6 +78,7 @@ class _NexusBootstrapResult {
   final ProceduralCaseService proceduralCaseService;
   final GameSessionService gameSessionService;
   final ActiveGameState? activeGameState;
+  final bool isEphemeralSession;
 }
 
 class _NexusBootstrapApp extends StatefulWidget {
@@ -89,6 +91,7 @@ class _NexusBootstrapApp extends StatefulWidget {
 class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
     with WidgetsBindingObserver {
   _NexusBootstrapResult? _ready;
+  Future<bool>? _closingFuture;
   String? _errorMessage;
   bool _isLoading = true;
 
@@ -102,21 +105,32 @@ class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    final storage = _ready?.storage;
-    _ready = null;
-    if (storage != null) {
-      unawaited(storage.close());
-    }
+    unawaited(_closeStorageSafely());
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.detached && _ready != null) {
-      final storage = _ready!.storage;
-      _ready = null;
-      unawaited(storage.close());
+      unawaited(_closeStorageSafely());
     }
+  }
+
+  Future<bool> _closeStorageSafely() {
+    final inFlightClose = _closingFuture;
+    if (inFlightClose != null) return inFlightClose;
+
+    final ready = _ready;
+    if (ready == null) return Future<bool>.value(false);
+
+    _ready = null;
+    final future = closeStorageAfterFlush(
+      storage: ready.storage,
+      gameSessionService: ready.gameSessionService,
+      progressionService: ready.progressionService,
+    );
+    _closingFuture = future;
+    return future;
   }
 
   Future<void> _initializeStorage() async {
@@ -128,60 +142,7 @@ class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
     LocalStorageBundle? openedStorage;
     try {
       openedStorage = await openLocalStorage();
-
-      final progressRepository = openedStorage.progressRepository;
-      final activeGameRepository = openedStorage.activeGameRepository;
-      final statisticsRepository = openedStorage.statisticsRepository;
-      final achievementRepository = openedStorage.achievementRepository;
-      final campaignCaseRepository = openedStorage.campaignCaseRepository;
-
-      final initialProgress = await progressRepository.loadProgress();
-      final progressionService = ProgressionService(
-        progressRepository,
-        initialProgress: initialProgress,
-      );
-
-      final initialStatistics = await statisticsRepository.loadStatistics();
-      final statisticsService = StatisticsService(
-        statisticsRepository,
-        initialStatistics: initialStatistics,
-      );
-
-      final initialAchievements = await achievementRepository.loadAchievements();
-      final achievementService = AchievementService(
-        achievementRepository,
-        initialProgress: initialAchievements,
-      );
-
-      final saveGameService = SaveGameService(activeGameRepository);
-      final activeGameState = await saveGameService.loadGame();
-
-      final hintService = HintService(
-        clueEvaluator: const ClueEvaluator(SpatialClueEvaluator()),
-      );
-      final economyService = HintEconomyService(
-        progressionService: progressionService,
-        hintService: hintService,
-      );
-
-      final caseCampaignService = CaseCampaignService(
-        campaignCaseRepository: campaignCaseRepository,
-      );
-
-      final proceduralCaseService = ProceduralCaseService(
-        progressionService: progressionService,
-        caseCampaignService: caseCampaignService,
-      );
-
-      final gameSessionService = GameSessionService(
-        progressionService: progressionService,
-        saveGameService: saveGameService,
-        statisticsService: statisticsService,
-        achievementService: achievementService,
-      );
-
-      economyService.onHintPurchased = gameSessionService.recordHintUsed;
-      economyService.onHintMessagePurchased = gameSessionService.recordPurchasedHint;
+      final readyResult = await _buildServicesFromBundle(openedStorage);
 
       if (!mounted) {
         await openedStorage.close();
@@ -189,15 +150,7 @@ class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
       }
 
       setState(() {
-        _ready = _NexusBootstrapResult(
-          storage: openedStorage!,
-          progressionService: progressionService,
-          saveGameService: saveGameService,
-          economyService: economyService,
-          proceduralCaseService: proceduralCaseService,
-          gameSessionService: gameSessionService,
-          activeGameState: activeGameState,
-        );
+        _ready = readyResult;
         _isLoading = false;
       });
     } catch (e, st) {
@@ -207,9 +160,95 @@ class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
       setState(() {
         _isLoading = false;
         _errorMessage =
-            'No se pudo acceder al archivo local de progreso. Verifica el espacio disponible e intenta nuevamente.';
+            'No se pudo acceder al archivo local de progreso. Verifica el espacio disponible o si la navegación privada bloquea el almacenamiento.';
       });
     }
+  }
+
+  Future<void> _startEphemeralSession() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    final memoryStorage = LocalStorageBundle.inMemory();
+    final readyResult = await _buildServicesFromBundle(memoryStorage);
+    if (!mounted) {
+      await memoryStorage.close();
+      return;
+    }
+    setState(() {
+      _ready = readyResult;
+      _isLoading = false;
+    });
+  }
+
+  Future<_NexusBootstrapResult> _buildServicesFromBundle(
+    LocalStorageBundle storage,
+  ) async {
+    final progressRepository = storage.progressRepository;
+    final activeGameRepository = storage.activeGameRepository;
+    final statisticsRepository = storage.statisticsRepository;
+    final achievementRepository = storage.achievementRepository;
+    final campaignCaseRepository = storage.campaignCaseRepository;
+
+    final initialProgress = await progressRepository.loadProgress();
+    final progressionService = ProgressionService(
+      progressRepository,
+      initialProgress: initialProgress,
+    );
+
+    final initialStatistics = await statisticsRepository.loadStatistics();
+    final statisticsService = StatisticsService(
+      statisticsRepository,
+      initialStatistics: initialStatistics,
+    );
+
+    final initialAchievements = await achievementRepository.loadAchievements();
+    final achievementService = AchievementService(
+      achievementRepository,
+      initialProgress: initialAchievements,
+    );
+
+    final saveGameService = SaveGameService(activeGameRepository);
+    final activeGameState = await saveGameService.loadGame();
+
+    final hintService = HintService(
+      clueEvaluator: const ClueEvaluator(SpatialClueEvaluator()),
+    );
+    final economyService = HintEconomyService(
+      progressionService: progressionService,
+      hintService: hintService,
+    );
+
+    final caseCampaignService = CaseCampaignService(
+      campaignCaseRepository: campaignCaseRepository,
+    );
+
+    final proceduralCaseService = ProceduralCaseService(
+      progressionService: progressionService,
+      caseCampaignService: caseCampaignService,
+    );
+
+    final gameSessionService = GameSessionService(
+      progressionService: progressionService,
+      saveGameService: saveGameService,
+      statisticsService: statisticsService,
+      achievementService: achievementService,
+    );
+
+    economyService.onHintPurchased = gameSessionService.recordHintUsed;
+    economyService.onHintMessagePurchased = gameSessionService.recordPurchasedHint;
+
+    return _NexusBootstrapResult(
+      storage: storage,
+      progressionService: progressionService,
+      saveGameService: saveGameService,
+      economyService: economyService,
+      proceduralCaseService: proceduralCaseService,
+      gameSessionService: gameSessionService,
+      activeGameState: activeGameState,
+      isEphemeralSession: storage.isEphemeral,
+    );
   }
 
   @override
@@ -223,6 +262,7 @@ class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
         proceduralCaseService: ready.proceduralCaseService,
         gameSessionService: ready.gameSessionService,
         activeGameState: ready.activeGameState,
+        isEphemeralSession: ready.isEphemeralSession,
       );
     }
 
@@ -236,8 +276,20 @@ class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
           child: SafeArea(
             child: Center(
               child: _isLoading
-                  ? const CircularProgressIndicator(
-                      color: NexusColors.brassPrimary,
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(
+                          color: NexusColors.brassPrimary,
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'Abriendo archivo local...',
+                          style: NexusTokens.bodySecondary.copyWith(
+                            color: NexusColors.textParchment,
+                          ),
+                        ),
+                      ],
                     )
                   : Padding(
                       padding: const EdgeInsets.all(24),
@@ -280,6 +332,26 @@ class _NexusBootstrapAppState extends State<_NexusBootstrapApp>
                                   label: const Text('Reintentar'),
                                 ),
                               ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: () {
+                                    unawaited(_startEphemeralSession());
+                                  },
+                                  icon: const Icon(Icons.play_arrow_rounded),
+                                  label: const Text('Jugar sin guardado local'),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'El progreso de esta sesión temporal no se guardará y desaparecerá al cerrar o recargar la página.',
+                                style: NexusTokens.bodySecondary.copyWith(
+                                  color: NexusColors.amberLantern,
+                                  fontSize: 11.5,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
                             ],
                           ),
                         ),
@@ -306,6 +378,46 @@ class _NexusScrollBehavior extends MaterialScrollBehavior {
       };
 }
 
+/// Drena todas las escrituras ya encoladas antes de cerrar el almacenamiento.
+///
+/// Si el drenado falla o aún quedan operaciones pendientes, evita cerrar
+/// [storage] de forma insegura.
+Future<bool> closeStorageAfterFlush({
+  required LocalStorageBundle storage,
+  required GameSessionService gameSessionService,
+  required ProgressionService progressionService,
+}) async {
+  if (gameSessionService.hasActiveSession) {
+    try {
+      await gameSessionService.pauseGame();
+    } catch (e, st) {
+      debugPrint('[NexusMortis Shutdown] Error pausando sesión activa: $e\n$st');
+    }
+  }
+
+  gameSessionService.markStorageClosing();
+  progressionService.markStorageClosing();
+
+  try {
+    await Future.wait([
+      gameSessionService.flushPendingSaves(),
+      progressionService.flushPendingWrites(),
+      NexusSettingsService.instance.flushWrites(),
+    ]);
+  } catch (e, st) {
+    debugPrint('[NexusMortis Shutdown] Error drenando escrituras: $e\n$st');
+    return false;
+  }
+
+  if (gameSessionService.hasPendingSaves || progressionService.hasPendingWrites) {
+    debugPrint('[NexusMortis Shutdown] Cierre omitido por escrituras aún activas.');
+    return false;
+  }
+
+  await storage.close();
+  return true;
+}
+
 /// Raíz visual y de navegación de Nexus Mortis.
 class NexusMortisApp extends StatelessWidget {
   const NexusMortisApp({
@@ -316,6 +428,7 @@ class NexusMortisApp extends StatelessWidget {
     required this.proceduralCaseService,
     required this.gameSessionService,
     this.activeGameState,
+    this.isEphemeralSession = false,
   });
 
   final ProgressionService progressionService;
@@ -324,6 +437,7 @@ class NexusMortisApp extends StatelessWidget {
   final ProceduralCaseService proceduralCaseService;
   final GameSessionService gameSessionService;
   final ActiveGameState? activeGameState;
+  final bool isEphemeralSession;
 
   @override
   Widget build(BuildContext context) {
@@ -348,6 +462,7 @@ class NexusMortisApp extends StatelessWidget {
               economyService: economyService,
               proceduralCaseService: proceduralCaseService,
               sessionService: gameSessionService,
+              isEphemeralSession: isEphemeralSession,
             ),
     );
   }

@@ -495,8 +495,9 @@ GeneratedLevelOutcome? _trySingleLevelAttempt({
     return null;
   }
 
-  // 3. Simulación Humana para cálculo de Dificultad Deductiva Real
-  final simResult = humanReplay.simulate(candidate, candidate.clues);
+  // 3. Reutilizar Simulación Humana ya verificada para cálculo de Dificultad Deductiva Real
+  final simResult =
+      valResult.simulationResult ?? humanReplay.simulate(candidate, candidate.clues);
   final score = difficultyAnalyzer.calculateScore(candidate, simResult: simResult);
 
   // 4. Verificación estricta de Rango de Política (sin fallbacks fuera de rango)
@@ -600,6 +601,16 @@ GeneratedLevelOutcome _generateSingleLevel({
   final caseNumber = levelIndex + 1;
   final caseId = 'case_${caseNumber.toString().padLeft(3, '0')}';
   final policy = LevelPolicy.forLevel(levelIndex);
+  final impossibleContinuity = _checkImpossibleContinuityWindow(
+    levelIndex: levelIndex,
+    caseId: caseId,
+    policy: policy,
+    lastScore: lastScore,
+  );
+  if (impossibleContinuity != null) {
+    throw impossibleContinuity;
+  }
+
   final diagnostics = <GenerationRejectionDiagnostic>[];
   final rejectionCounts = <String, int>{};
 
@@ -656,6 +667,16 @@ Future<GeneratedLevelOutcome> generateSingleLevelCooperative({
   final caseNumber = levelIndex + 1;
   final caseId = 'case_${caseNumber.toString().padLeft(3, '0')}';
   final policy = LevelPolicy.forLevel(levelIndex);
+  final impossibleContinuity = _checkImpossibleContinuityWindow(
+    levelIndex: levelIndex,
+    caseId: caseId,
+    policy: policy,
+    lastScore: lastScore,
+  );
+  if (impossibleContinuity != null) {
+    throw impossibleContinuity;
+  }
+
   final diagnostics = <GenerationRejectionDiagnostic>[];
   final rejectionCounts = <String, int>{};
   final sliceStopwatch = Stopwatch()..start();
@@ -694,5 +715,33 @@ Future<GeneratedLevelOutcome> generateSingleLevelCooperative({
     policy: policy,
     rejectionCounts: rejectionCounts,
     diagnostics: diagnostics,
+  );
+}
+
+CaseGenerationException? _checkImpossibleContinuityWindow({
+  required int levelIndex,
+  required String caseId,
+  required LevelPolicy policy,
+  required int? lastScore,
+}) {
+  if (lastScore == null) return null;
+  final minAllowed = policy.minDifficultyScore > (lastScore - policy.maxDeltaFromPrevious)
+      ? policy.minDifficultyScore
+      : (lastScore - policy.maxDeltaFromPrevious);
+  final maxAllowed = policy.maxDifficultyScore < (lastScore + policy.maxDeltaFromPrevious)
+      ? policy.maxDifficultyScore
+      : (lastScore + policy.maxDeltaFromPrevious);
+  if (minAllowed <= maxAllowed) return null;
+
+  return CaseGenerationException(
+    reason: CaseGenerationFailureReason.progressionJumpTooLarge,
+    levelIndex: levelIndex,
+    caseId: caseId,
+    attemptsUsed: 0,
+    rejectionCounts: const {'progression_jump_too_large': 1},
+    message:
+        'Ventana de dificultad imposible para $caseId: rango de política '
+        '[${policy.minDifficultyScore}..${policy.maxDifficultyScore}] sin '
+        'intersección con continuidad [lastScore=$lastScore ±${policy.maxDeltaFromPrevious}].',
   );
 }

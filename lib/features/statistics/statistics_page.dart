@@ -1,9 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
 import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
-import 'package:nexus_mortis/game/achievements/definitions/default_achievements.dart';
 import 'package:nexus_mortis/game/achievements/models/achievement_definition.dart';
 import 'package:nexus_mortis/game/achievements/models/achievement_progress.dart';
 import 'package:nexus_mortis/game/achievements/services/achievement_service.dart';
@@ -49,6 +50,8 @@ class StatisticsPage extends StatelessWidget {
         return Icons.military_tech_rounded;
       case 'explore':
         return Icons.explore_rounded;
+      case 'shield':
+        return Icons.shield_rounded;
       default:
         return Icons.emoji_events_rounded;
     }
@@ -75,7 +78,8 @@ class StatisticsPage extends StatelessWidget {
                     return ValueListenableBuilder<Map<String, AchievementProgress>>(
                       valueListenable: achievementService.achievementsNotifier,
                       builder: (context, achMap, _) {
-                        final unlockedCount = DefaultAchievements.all
+                        final definitions = achievementService.definitions;
+                        final unlockedCount = definitions
                             .where((a) => achMap[a.id]?.isUnlocked ?? false)
                             .length;
 
@@ -175,7 +179,22 @@ class StatisticsPage extends StatelessWidget {
                                         ),
                                         Expanded(
                                           child: _MiniStatPill(
-                                            label: 'Informes Usados',
+                                            label: 'Tiempo Prom.',
+                                            value: stats.puzzlesSolved > 0
+                                                ? _formatPlayTime(
+                                                    stats.averageSolveTime,
+                                                  )
+                                                : '—',
+                                          ),
+                                        ),
+                                        Container(
+                                          width: 1,
+                                          height: 22,
+                                          color: NexusColors.deskBorder,
+                                        ),
+                                        Expanded(
+                                          child: _MiniStatPill(
+                                            label: 'Ayudas',
                                             value: '${stats.totalHintsUsed}',
                                           ),
                                         ),
@@ -210,7 +229,7 @@ class StatisticsPage extends StatelessWidget {
                                     border: Border.all(color: NexusColors.brassBurnished),
                                   ),
                                   child: Text(
-                                    '$unlockedCount / ${DefaultAchievements.all.length}',
+                                    '$unlockedCount / ${definitions.length}',
                                     style: NexusTokens.archivalCode,
                                   ),
                                 ),
@@ -218,7 +237,7 @@ class StatisticsPage extends StatelessWidget {
                             ),
                             const SizedBox(height: 10),
 
-                            ...DefaultAchievements.all.map((def) {
+                            ...definitions.map((def) {
                               final prog = achMap[def.id];
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 10),
@@ -378,7 +397,10 @@ class _AchievementPlaque extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUnlocked = progress?.isUnlocked ?? false;
-    final current = (progress?.currentValue ?? 0).clamp(0, definition.targetValue);
+    final rawCurrent = progress?.currentValue ?? 0;
+    final current = isUnlocked
+        ? definition.targetValue
+        : rawCurrent.clamp(0, math.max(0, definition.targetValue - 1));
     final ratio = definition.targetValue > 0
         ? (current / definition.targetValue).clamp(0.0, 1.0)
         : 0.0;
@@ -432,6 +454,34 @@ class _AchievementPlaque extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (definition.rewardCoins > 0) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color: NexusColors.deskAbyss,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isUnlocked
+                                ? NexusColors.brassBurnished
+                                : NexusColors.deskBorder,
+                          ),
+                        ),
+                        child: Text(
+                          '+${definition.rewardCoins}',
+                          style: TextStyle(
+                            color: isUnlocked
+                                ? NexusColors.brassBright
+                                : NexusColors.textMuted,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                     Text(
                       isUnlocked ? 'SELLADO' : '$current/${definition.targetValue}',
                       style: NexusTokens.archivalCode.copyWith(

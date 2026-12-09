@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:idb_shim/idb.dart';
 import 'package:nexus_mortis/data/local/storage_exception.dart';
@@ -30,6 +32,7 @@ class WebStorageDatabase {
   ];
 
   final Database _db;
+  StreamSubscription<VersionChangeEvent>? _versionChangeSub;
   bool _isOpen = true;
 
   bool get isOpen => _isOpen;
@@ -51,8 +54,17 @@ class WebStorageDatabase {
             }
           }
         },
+        onBlocked: (_) {
+          debugPrint(
+            '[WebStorageDatabase.open] Apertura de IndexedDB ($dbName) bloqueada por otra pestaña.',
+          );
+        },
       );
-      return WebStorageDatabase._(db);
+      final instance = WebStorageDatabase._(db);
+      instance._versionChangeSub = db.onVersionChange.listen((_) {
+        instance.close();
+      });
+      return instance;
     } catch (e, st) {
       debugPrint('[WebStorageDatabase.open] Error abriendo IndexedDB: $e\n$st');
       throw StorageException(
@@ -92,6 +104,14 @@ class WebStorageDatabase {
       return _normalizeJsonMap(raw);
     } on StorageException {
       rethrow;
+    } on FormatException catch (e, st) {
+      debugPrint('[WebStorageDatabase.$operation] Datos corruptos: $e\n$st');
+      throw StorageCorruptDataException(
+        operation: operation,
+        message: errorMessage,
+        cause: e,
+        stackTrace: st,
+      );
     } catch (e, st) {
       debugPrint('[WebStorageDatabase.$operation] $e\n$st');
       throw StorageException(
@@ -209,6 +229,11 @@ class WebStorageDatabase {
   void close() {
     if (!_isOpen) return;
     _isOpen = false;
+    final sub = _versionChangeSub;
+    _versionChangeSub = null;
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
     try {
       _db.close();
     } catch (e, st) {

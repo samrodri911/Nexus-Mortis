@@ -11,7 +11,7 @@ import 'package:nexus_mortis/game/puzzles/models/zone_theme.dart';
 /// Define la totalidad de un caso o nivel dentro de Nexus Mortis.
 ///
 /// Es el único punto de verdad inmutable (fuente de datos) para construir el
-/// tablero, configurar la UI de investigación y validar al jugador en el futuro.
+/// tablero, configurar la UI de investigación y validar las deducciones.
 class CaseData {
   const CaseData({
     required this.id,

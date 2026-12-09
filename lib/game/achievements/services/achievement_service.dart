@@ -77,6 +77,8 @@ class AchievementService {
           if (result.solved && result.stars == 3) {
             currentVal = 1;
             isMet = true;
+          } else {
+            currentVal = 0;
           }
           break;
 
@@ -84,6 +86,17 @@ class AchievementService {
           if (result.solved && result.hintsUsed == 0) {
             currentVal = 1;
             isMet = true;
+          } else {
+            currentVal = 0;
+          }
+          break;
+
+        case AchievementConditionType.noMistakes:
+          if (result.solved && result.mistakes == 0) {
+            currentVal = 1;
+            isMet = true;
+          } else {
+            currentVal = 0;
           }
           break;
 
@@ -98,7 +111,7 @@ class AchievementService {
           } else {
             // En campaña continua, completar el primer volumen de 10 expedientes desbloquea el hito.
             currentVal = playerProgress.completedCases.length;
-            isMet = currentVal >= 10;
+            isMet = currentVal >= def.targetValue;
           }
           break;
 
@@ -106,6 +119,10 @@ class AchievementService {
           currentVal = statistics.proceduralCasesSolved;
           isMet = currentVal >= def.targetValue;
           break;
+      }
+
+      if (currentVal == existing.currentValue && isMet == existing.isUnlocked) {
+        continue;
       }
 
       final updatedProgress = existing.copyWith(
@@ -123,8 +140,8 @@ class AchievementService {
     }
 
     if (changedProgresses.isNotEmpty) {
-      achievementsNotifier.value = updatedMap;
       await _repository.saveAll(changedProgresses);
+      achievementsNotifier.value = updatedMap;
     }
 
     return newlyUnlocked;

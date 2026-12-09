@@ -9,8 +9,28 @@ class PlayerProgressMapper {
 
   /// Convierte Entity (Isar) a Dominio.
   static PlayerProgress toDomain(PlayerProgressEntity entity) {
+    return toDomainSanitized(entity).progress;
+  }
+
+  /// Convierte Entity (Isar) a Dominio preservando entradas válidas y reportando
+  /// si fue necesario descartar campos/entradas corruptas.
+  static ({PlayerProgress progress, bool hadCorruption}) toDomainSanitized(
+    PlayerProgressEntity entity,
+  ) {
+    var hadCorruption = false;
+
+    final coins = entity.coins >= 0 ? entity.coins : 0;
+    if (entity.coins < 0) hadCorruption = true;
+
+    final totalStars = entity.totalStars >= 0 ? entity.totalStars : 0;
+    if (entity.totalStars < 0) hadCorruption = true;
+
     final Map<String, CaseProgress> casesMap = {};
     for (final c in entity.completedCases) {
+      if (c.caseId.trim().isEmpty || c.starsEarned < 0 || c.starsEarned > 3) {
+        hadCorruption = true;
+        continue;
+      }
       casesMap[c.caseId] = CaseProgress(
         caseId: c.caseId,
         completed: c.completed,
@@ -18,10 +38,13 @@ class PlayerProgressMapper {
       );
     }
 
-    return PlayerProgress(
-      coins: entity.coins,
-      totalStars: entity.totalStars,
-      completedCases: casesMap,
+    return (
+      progress: PlayerProgress(
+        coins: coins,
+        totalStars: totalStars,
+        completedCases: casesMap,
+      ),
+      hadCorruption: hadCorruption,
     );
   }
 

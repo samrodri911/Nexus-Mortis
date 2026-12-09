@@ -14,7 +14,7 @@ class PlayerProgress {
   /// Constructor inicial para un jugador nuevo.
   factory PlayerProgress.empty() {
     return const PlayerProgress(
-      coins: 500, // 500 monedas iniciales para la demo/testing.
+      coins: 200,
       totalStars: 0,
       completedCases: {},
     );
@@ -67,17 +67,60 @@ class PlayerProgress {
   }
 
   factory PlayerProgress.fromJson(Map<String, dynamic> json) {
-    final casesMap = json['completedCases'] as Map<String, dynamic>? ?? {};
-    final completedCases = <String, CaseProgress>{};
-    
-    casesMap.forEach((key, value) {
-      completedCases[key] = CaseProgress.fromJson(value as Map<String, dynamic>);
-    });
+    return fromJsonSanitized(json).progress;
+  }
 
-    return PlayerProgress(
-      coins: json['coins'] as int? ?? 0,
-      totalStars: json['totalStars'] as int? ?? 0,
-      completedCases: completedCases,
+  /// Deserializa preservando todos los campos y casos válidos aunque existan
+  /// campos faltantes, tipos incompatibles o entradas aisladas corruptas.
+  static ({PlayerProgress progress, bool hadCorruption}) fromJsonSanitized(
+    Map<String, dynamic> json,
+  ) {
+    var hadCorruption = false;
+
+    final rawCoins = json['coins'];
+    var coins = 0;
+    if (rawCoins is num && rawCoins.isFinite && rawCoins.toInt() >= 0) {
+      coins = rawCoins.toInt();
+    } else {
+      hadCorruption = true;
+    }
+
+    final rawTotalStars = json['totalStars'];
+    var totalStars = 0;
+    if (rawTotalStars is num &&
+        rawTotalStars.isFinite &&
+        rawTotalStars.toInt() >= 0) {
+      totalStars = rawTotalStars.toInt();
+    } else {
+      hadCorruption = true;
+    }
+
+    final completedCases = <String, CaseProgress>{};
+    final rawCases = json['completedCases'];
+    if (rawCases == null) {
+      if (!json.containsKey('completedCases')) {
+        hadCorruption = true;
+      }
+    } else if (rawCases is Map) {
+      rawCases.forEach((key, value) {
+        final parsed = CaseProgress.tryFromJson(value);
+        if (parsed == null || (key is String && key != parsed.caseId)) {
+          hadCorruption = true;
+          return;
+        }
+        completedCases[parsed.caseId] = parsed;
+      });
+    } else {
+      hadCorruption = true;
+    }
+
+    return (
+      progress: PlayerProgress(
+        coins: coins,
+        totalStars: totalStars,
+        completedCases: completedCases,
+      ),
+      hadCorruption: hadCorruption,
     );
   }
 

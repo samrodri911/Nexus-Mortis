@@ -79,5 +79,37 @@ void main() {
       expect(readerService.current.bgmVolume, closeTo(0.77, 0.001));
       expect(readerService.current.sfxEnabled, isFalse);
     });
+
+    test('persiste reducedMotion, hasCompletedOnboarding y replayOnboardingRequested con retrocompatibilidad JSON', () async {
+      final legacyFile = File('${tempDir.path}/nexus_mortis_settings.json');
+      await legacyFile.writeAsString(
+        '{"sfxEnabled":false,"sfxVolume":0.5,"bgmEnabled":true,"bgmVolume":0.25,"hapticsEnabled":false,"highlightClueKeywords":false}',
+      );
+
+      final legacyReader = NexusSettingsService.forTest(
+        storage: FileSettingsStorage(directoryProvider: () async => tempDir),
+      );
+      await legacyReader.initialize();
+      expect(legacyReader.current.sfxEnabled, isFalse);
+      expect(legacyReader.current.reducedMotion, isFalse);
+      expect(legacyReader.current.hasCompletedOnboarding, isFalse);
+      expect(legacyReader.current.replayOnboardingRequested, isFalse);
+
+      await legacyReader.update(
+        legacyReader.current.copyWith(
+          reducedMotion: true,
+          hasCompletedOnboarding: true,
+          replayOnboardingRequested: true,
+        ),
+      );
+
+      final modernReader = NexusSettingsService.forTest(
+        storage: FileSettingsStorage(directoryProvider: () async => tempDir),
+      );
+      await modernReader.initialize();
+      expect(modernReader.current.reducedMotion, isTrue);
+      expect(modernReader.current.hasCompletedOnboarding, isTrue);
+      expect(modernReader.current.replayOnboardingRequested, isTrue);
+    });
   });
 }

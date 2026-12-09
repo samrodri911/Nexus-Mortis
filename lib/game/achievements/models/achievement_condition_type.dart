@@ -12,8 +12,11 @@ enum AchievementConditionType {
   /// Requiere resolver un caso sin usar pistas.
   noHintsUsed,
 
-  /// Requiere completar todos los casos que componen la campaña estática.
+  /// Requiere completar todos los casos del volumen de campaña procedural.
   campaignComplete,
+
+  /// Requiere resolver un caso sin cometer ningún error.
+  noMistakes,
 
   /// Requiere haber resuelto un número mínimo de casos procedimentales.
   proceduralSolved,

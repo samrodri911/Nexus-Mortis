@@ -24,7 +24,7 @@ class StatisticsService {
     if (!result.solved) return;
 
     final updated = statistics.copyWithResult(result);
-    statisticsNotifier.value = updated;
     await _repository.saveStatistics(updated);
+    statisticsNotifier.value = updated;
   }
 }

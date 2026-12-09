@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/game/puzzles/models/zone_theme.dart';
 
 /// Transición editorial suave entre pantallas de investigación.
@@ -12,6 +13,9 @@ Route<T> buildNexusRoute<T>(Widget page) {
     reverseTransitionDuration: NexusTokens.animFast,
     pageBuilder: (context, animation, secondaryAnimation) => page,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (isReducedMotion(context)) {
+        return child;
+      }
       final curved = CurvedAnimation(
         parent: animation,
         curve: NexusTokens.curveSnap,
@@ -400,66 +404,82 @@ class SuspectAvatarWidget extends StatelessWidget {
             ),
           ),
           // Sello de confirmado (✓) o indicador de víctima o conteo de candidatos
-          if (isConfirmed)
-            Positioned(
-              right: -2,
-              bottom: -2,
-              child: Container(
-                width: size * 0.40,
-                height: size * 0.40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: NexusColors.emeraldSeal,
-                  border: Border.all(color: NexusColors.brassBright, width: 1.1),
-                ),
-                child: Icon(
-                  Icons.check_rounded,
-                  size: size * 0.26,
-                  color: NexusColors.textIvory,
-                ),
-              ),
-            )
-          else if (profile.isVictim)
-            Positioned(
-              right: -2,
-              bottom: -2,
-              child: Container(
-                width: size * 0.40,
-                height: size * 0.40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: NexusColors.waxCrimson,
-                  border: Border.all(color: NexusColors.brassBright, width: 1.0),
-                ),
-                child: Icon(
-                  Icons.crisis_alert_rounded,
-                  size: size * 0.25,
-                  color: NexusColors.textIvory,
-                ),
-              ),
-            )
-          else if (candidateCount > 0)
-            Positioned(
-              right: -3,
-              top: -3,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: profile.accentColor,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: NexusColors.deskAbyss, width: 1.0),
-                ),
-                child: Text(
-                  '$candidateCount',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: (size * 0.23).clamp(8.5, 10.5),
-                    fontWeight: FontWeight.w800,
-                    height: 1.05,
-                  ),
-                ),
-              ),
+          Positioned(
+            right: -3,
+            bottom: -2,
+            top: isConfirmed || profile.isVictim ? null : -3,
+            child: AnimatedSwitcher(
+              duration: effectiveDuration(context, NexusTokens.animFast),
+              switchInCurve: Curves.easeOutBack,
+              child: isConfirmed
+                  ? Container(
+                      key: const ValueKey('confirmed'),
+                      width: size * 0.40,
+                      height: size * 0.40,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: NexusColors.emeraldSeal,
+                        border: Border.all(
+                          color: NexusColors.brassBright,
+                          width: 1.1,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.check_rounded,
+                        size: size * 0.26,
+                        color: NexusColors.textIvory,
+                      ),
+                    )
+                  : profile.isVictim
+                      ? Container(
+                          key: const ValueKey('victim'),
+                          width: size * 0.40,
+                          height: size * 0.40,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: NexusColors.waxCrimson,
+                            border: Border.all(
+                              color: NexusColors.brassBright,
+                              width: 1.0,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.crisis_alert_rounded,
+                            size: size * 0.25,
+                            color: NexusColors.textIvory,
+                          ),
+                        )
+                      : candidateCount > 0
+                          ? Align(
+                              key: ValueKey('count_$candidateCount'),
+                              alignment: Alignment.topRight,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: profile.accentColor,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: NexusColors.deskAbyss,
+                                    width: 1.0,
+                                  ),
+                                ),
+                                child: Text(
+                                  '$candidateCount',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: (size * 0.23).clamp(8.5, 10.5),
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.05,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(key: ValueKey('empty')),
             ),
+          ),
         ],
       ),
     );

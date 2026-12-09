@@ -14,14 +14,9 @@ class IsarProgressRepository implements ProgressRepository {
 
   @override
   Future<PlayerProgress> loadProgress() async {
+    final PlayerProgressEntity? entity;
     try {
-      final entity = await _isar.playerProgressEntitys.get(0);
-
-      if (entity == null) {
-        return PlayerProgress.empty();
-      }
-
-      return PlayerProgressMapper.toDomain(entity);
+      entity = await _isar.playerProgressEntitys.get(0);
     } catch (e, st) {
       debugPrint('[IsarProgressRepository.loadProgress] $e\n$st');
       throw StorageException(
@@ -31,6 +26,25 @@ class IsarProgressRepository implements ProgressRepository {
         stackTrace: st,
       );
     }
+
+    if (entity == null) {
+      return PlayerProgress.empty();
+    }
+
+    final sanitized = PlayerProgressMapper.toDomainSanitized(entity);
+    if (sanitized.hadCorruption) {
+      debugPrint(
+        '[IsarProgressRepository.loadProgress] Entradas inválidas saneadas conservando datos recuperables.',
+      );
+      try {
+        await saveProgress(sanitized.progress);
+      } catch (rewriteErr, rewriteSt) {
+        debugPrint(
+          '[IsarProgressRepository.loadProgress] No se pudo persistir el saneamiento: $rewriteErr\n$rewriteSt',
+        );
+      }
+    }
+    return sanitized.progress;
   }
 
   @override

@@ -222,5 +222,27 @@ void main() {
       // Solo debe existir el reproductor de BGM; no debe haber instanciado reproductor de SFX
       expect(createdPlayers.length, equals(1));
     });
+
+    test(
+      'AppLifecycleState.inactive transitorio no interrumpe el BGM mientras hidden sí pausa y resumed reanuda',
+      () async {
+        await audioService.startInvestigationAmbience();
+        await Future<void>.delayed(Duration.zero);
+        final bgm = createdPlayers.first;
+        expect(bgm.playing, isTrue);
+
+        audioService.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        await Future<void>.delayed(Duration.zero);
+        expect(bgm.playing, isTrue);
+
+        audioService.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        await Future<void>.delayed(Duration.zero);
+        expect(bgm.playing, isFalse);
+
+        audioService.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await Future<void>.delayed(Duration.zero);
+        expect(bgm.playing, isTrue);
+      },
+    );
   });
 }

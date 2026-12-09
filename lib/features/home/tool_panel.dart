@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 import 'package:nexus_mortis/game/board/models/tool_mode.dart';
 
@@ -111,7 +112,7 @@ class ToolPanel extends StatelessWidget {
                   controller.undo();
                 },
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 10),
               _CompactToolActionButton(
                 icon: Icons.delete_sweep_outlined,
                 tooltip: 'Limpiar marcas',
@@ -197,7 +198,7 @@ class _InstrumentButton extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
         child: AnimatedContainer(
-          duration: NexusTokens.animFast,
+          duration: effectiveDuration(context, NexusTokens.animFast),
           curve: NexusTokens.curveSnap,
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

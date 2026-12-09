@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:nexus_mortis/game/puzzles/data/demo_case_001.dart';
 import 'package:nexus_mortis/game/puzzles/data/demo_case_002.dart';
 import 'package:nexus_mortis/game/puzzles/data/demo_case_003.dart';
@@ -18,12 +20,12 @@ void main() {
   ];
 
   for (final c in cases) {
-    print('Checking ${c.id}...');
+    stdout.writeln('Checking ${c.id}...');
     final result = validator.validateDetailed(c);
-    print('  Valid: ${result.isValid}');
+    stdout.writeln('  Valid: ${result.isValid}');
     if (!result.isValid) {
-      print('  Reason: ${result.rejectionReason?.name}');
-      print('  Details: ${result.details}');
+      stdout.writeln('  Reason: ${result.rejectionReason?.name}');
+      stdout.writeln('  Details: ${result.details}');
     }
   }
 }

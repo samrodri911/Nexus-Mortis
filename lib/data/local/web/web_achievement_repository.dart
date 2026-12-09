@@ -14,54 +14,91 @@ class WebAchievementRepository implements AchievementRepository {
 
   @override
   Future<Map<String, AchievementProgress>> loadAchievements() async {
-    final rawMap = await _db.readMap(
-      WebStorageDatabase.achievementsStore,
-      _recordKey,
-      operation: 'loadAchievements',
-      errorMessage: 'No se pudieron cargar los logros en el navegador.',
-    );
+    final Map<String, dynamic>? rawMap;
+    try {
+      rawMap = await _db.readMap(
+        WebStorageDatabase.achievementsStore,
+        _recordKey,
+        operation: 'loadAchievements',
+        errorMessage: 'No se pudieron cargar los logros en el navegador.',
+      );
+    } on StorageCorruptDataException catch (e, st) {
+      debugPrint(
+        '[WebAchievementRepository.loadAchievements] Raíz corrupta eliminada: $e\n$st',
+      );
+      try {
+        await clearAchievements();
+      } catch (clearErr, clearSt) {
+        debugPrint(
+          '[WebAchievementRepository.loadAchievements] No se pudo limpiar registro corrupto: $clearErr\n$clearSt',
+        );
+      }
+      return {};
+    }
+
     if (rawMap == null) return {};
-    return _decodeMap(rawMap);
+
+    final decoded = _decodeMapSanitized(rawMap);
+    if (decoded.hadCorruption) {
+      debugPrint(
+        '[WebAchievementRepository.loadAchievements] Logros inválidos descartados conservando entradas válidas.',
+      );
+      try {
+        await _db.putMap(
+          WebStorageDatabase.achievementsStore,
+          _recordKey,
+          _encodeMap(decoded.items),
+          operation: 'sanitizeAchievements',
+          errorMessage: 'No se pudieron sanear los logros en el navegador.',
+        );
+      } catch (rewriteErr, rewriteSt) {
+        debugPrint(
+          '[WebAchievementRepository.loadAchievements] No se pudo persistir el saneamiento: $rewriteErr\n$rewriteSt',
+        );
+      }
+    }
+    return decoded.items;
   }
 
   @override
   Future<void> saveAchievement(AchievementProgress progress) async {
+    await saveAll([progress]);
+  }
+
+  @override
+  Future<void> saveAll(List<AchievementProgress> progresses) async {
+    if (progresses.isEmpty) return;
+
     try {
-      final db = _db.requireOpen('saveAchievement');
-      final txn = db.transaction(WebStorageDatabase.achievementsStore, idbModeReadWrite);
+      final db = _db.requireOpen('saveAchievements');
+      final txn = db.transaction(
+        WebStorageDatabase.achievementsStore,
+        idbModeReadWrite,
+      );
       final store = txn.objectStore(WebStorageDatabase.achievementsStore);
       final raw = await store.getObject(_recordKey);
-      final current = raw != null
-          ? _decodeMap(WebStorageDatabase.normalizeMap(raw))
-          : <String, AchievementProgress>{};
-      current[progress.achievementId] = progress;
+      final current = <String, AchievementProgress>{};
+      if (raw is Map) {
+        current.addAll(
+          _decodeMapSanitized(WebStorageDatabase.normalizeMap(raw)).items,
+        );
+      }
+      for (final p in progresses) {
+        current[p.achievementId] = p;
+      }
       await store.put(_encodeMap(current), _recordKey);
       await txn.completed;
     } on StorageException {
       rethrow;
     } catch (e, st) {
-      debugPrint('[WebAchievementRepository.saveAchievement] $e\n$st');
+      debugPrint('[WebAchievementRepository.saveAll] $e\n$st');
       throw StorageException(
-        operation: 'saveAchievement',
-        message: 'No se pudo guardar el logro en el navegador.',
+        operation: 'saveAchievements',
+        message: 'No se pudieron guardar los logros en el navegador.',
         cause: e,
         stackTrace: st,
       );
     }
-  }
-
-  @override
-  Future<void> saveAll(List<AchievementProgress> progresses) {
-    final map = <String, AchievementProgress>{
-      for (final p in progresses) p.achievementId: p,
-    };
-    return _db.putMap(
-      WebStorageDatabase.achievementsStore,
-      _recordKey,
-      _encodeMap(map),
-      operation: 'saveAchievements',
-      errorMessage: 'No se pudieron guardar los logros en el navegador.',
-    );
   }
 
   @override
@@ -74,23 +111,67 @@ class WebAchievementRepository implements AchievementRepository {
     );
   }
 
-  static Map<String, AchievementProgress> _decodeMap(Map<String, dynamic> rawMap) {
+  static ({Map<String, AchievementProgress> items, bool hadCorruption})
+      _decodeMapSanitized(Map<String, dynamic> rawMap) {
     final result = <String, AchievementProgress>{};
+    var hadCorruption = false;
+
     for (final entry in rawMap.entries) {
       final item = entry.value;
-      if (item is Map) {
-        final normalized = WebStorageDatabase.normalizeMap(item);
-        final unlockedAtRaw = normalized['unlockedAt'] as String?;
-        final progress = AchievementProgress(
-          achievementId: normalized['achievementId'] as String? ?? entry.key,
-          currentValue: (normalized['currentValue'] as num?)?.toInt() ?? 0,
-          isUnlocked: normalized['isUnlocked'] as bool? ?? false,
-          unlockedAt: unlockedAtRaw != null ? DateTime.tryParse(unlockedAtRaw) : null,
-        );
-        result[progress.achievementId] = progress;
+      if (item is! Map) {
+        hadCorruption = true;
+        continue;
       }
+
+      final normalized = WebStorageDatabase.normalizeMap(item);
+      final rawId = normalized['achievementId'];
+      final id = (rawId is String && rawId.trim().isNotEmpty)
+          ? rawId
+          : entry.key;
+      if (id.trim().isEmpty) {
+        hadCorruption = true;
+        continue;
+      }
+
+      final rawVal = normalized['currentValue'];
+      final int currentValue;
+      if (rawVal == null) {
+        currentValue = 0;
+      } else if (rawVal is num && rawVal.isFinite && rawVal.toInt() >= 0) {
+        currentValue = rawVal.toInt();
+      } else {
+        hadCorruption = true;
+        continue;
+      }
+
+      final rawUnlocked = normalized['isUnlocked'];
+      final bool isUnlocked;
+      if (rawUnlocked == null) {
+        isUnlocked = false;
+      } else if (rawUnlocked is bool) {
+        isUnlocked = rawUnlocked;
+      } else {
+        hadCorruption = true;
+        continue;
+      }
+
+      final rawUnlockedAt = normalized['unlockedAt'];
+      DateTime? unlockedAt;
+      if (rawUnlockedAt is String) {
+        unlockedAt = DateTime.tryParse(rawUnlockedAt);
+        if (unlockedAt == null) hadCorruption = true;
+      } else if (rawUnlockedAt != null) {
+        hadCorruption = true;
+      }
+
+      result[id] = AchievementProgress(
+        achievementId: id,
+        currentValue: currentValue,
+        isUnlocked: isUnlocked,
+        unlockedAt: unlockedAt,
+      );
     }
-    return result;
+    return (items: result, hadCorruption: hadCorruption);
   }
 
   static Map<String, dynamic> _encodeMap(Map<String, AchievementProgress> map) {

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:nexus_mortis/data/local/storage_exception.dart';
 import 'package:nexus_mortis/data/local/web/web_storage_database.dart';
 import 'package:nexus_mortis/data/repositories/statistics_repository.dart';
 import 'package:nexus_mortis/game/statistics/models/player_statistics.dart';
@@ -11,37 +13,90 @@ class WebStatisticsRepository implements StatisticsRepository {
 
   @override
   Future<PlayerStatistics> loadStatistics() async {
-    final map = await _db.readMap(
-      WebStorageDatabase.statisticsStore,
-      _recordKey,
-      operation: 'loadStatistics',
-      errorMessage: 'No se pudieron cargar las estadísticas en el navegador.',
-    );
+    final Map<String, dynamic>? map;
+    try {
+      map = await _db.readMap(
+        WebStorageDatabase.statisticsStore,
+        _recordKey,
+        operation: 'loadStatistics',
+        errorMessage: 'No se pudieron cargar las estadísticas en el navegador.',
+      );
+    } on StorageCorruptDataException catch (e, st) {
+      debugPrint(
+        '[WebStatisticsRepository.loadStatistics] Raíz corrupta eliminada: $e\n$st',
+      );
+      try {
+        await clearStatistics();
+      } catch (clearErr, clearSt) {
+        debugPrint(
+          '[WebStatisticsRepository.loadStatistics] No se pudo limpiar registro corrupto: $clearErr\n$clearSt',
+        );
+      }
+      return PlayerStatistics.empty();
+    }
+
     if (map == null) return PlayerStatistics.empty();
+
+    var hadCorruption = false;
+
+    int readNonNegInt(String key) {
+      final raw = map![key];
+      if (raw is num && raw.isFinite && raw.toInt() >= 0) {
+        return raw.toInt();
+      }
+      hadCorruption = true;
+      return 0;
+    }
 
     final rawBestStars = map['bestStarsPerCase'];
     final bestStars = <String, int>{};
-    if (rawBestStars is Map) {
+    if (rawBestStars == null) {
+      if (!map.containsKey('bestStarsPerCase')) {
+        hadCorruption = true;
+      }
+    } else if (rawBestStars is Map) {
       for (final entry in rawBestStars.entries) {
+        final k = entry.key;
         final v = entry.value;
-        if (v is num) {
-          bestStars[entry.key.toString()] = v.toInt();
+        if (k is String &&
+            k.trim().isNotEmpty &&
+            v is num &&
+            v.isFinite &&
+            v.toInt() >= 0 &&
+            v.toInt() <= 3) {
+          bestStars[k] = v.toInt();
+        } else {
+          hadCorruption = true;
         }
       }
+    } else {
+      hadCorruption = true;
     }
 
-    return PlayerStatistics(
-      puzzlesSolved: (map['puzzlesSolved'] as num?)?.toInt() ?? 0,
-      totalPlayTime: Duration(
-        seconds: (map['totalPlayTimeSeconds'] as num?)?.toInt() ?? 0,
-      ),
-      totalHintsUsed: (map['totalHintsUsed'] as num?)?.toInt() ?? 0,
-      totalCoinsEarned: (map['totalCoinsEarned'] as num?)?.toInt() ?? 0,
-      totalStarsEarned: (map['totalStarsEarned'] as num?)?.toInt() ?? 0,
-      campaignCasesSolved: (map['campaignCasesSolved'] as num?)?.toInt() ?? 0,
-      proceduralCasesSolved: (map['proceduralCasesSolved'] as num?)?.toInt() ?? 0,
+    final sanitized = PlayerStatistics(
+      puzzlesSolved: readNonNegInt('puzzlesSolved'),
+      totalPlayTime: Duration(seconds: readNonNegInt('totalPlayTimeSeconds')),
+      totalHintsUsed: readNonNegInt('totalHintsUsed'),
+      totalCoinsEarned: readNonNegInt('totalCoinsEarned'),
+      totalStarsEarned: readNonNegInt('totalStarsEarned'),
+      campaignCasesSolved: readNonNegInt('campaignCasesSolved'),
+      proceduralCasesSolved: readNonNegInt('proceduralCasesSolved'),
       bestStarsPerCase: bestStars,
     );
+
+    if (hadCorruption) {
+      debugPrint(
+        '[WebStatisticsRepository.loadStatistics] Campos o entradas corruptas saneadas conservando datos válidos.',
+      );
+      try {
+        await saveStatistics(sanitized);
+      } catch (rewriteErr, rewriteSt) {
+        debugPrint(
+          '[WebStatisticsRepository.loadStatistics] No se pudo persistir el saneamiento: $rewriteErr\n$rewriteSt',
+        );
+      }
+    }
+    return sanitized;
   }
 
   @override

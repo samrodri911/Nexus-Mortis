@@ -4,6 +4,7 @@ import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/services/nexus_settings_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/visual/widgets/atlas_preview_widget.dart';
 
@@ -39,6 +40,7 @@ class SettingsPage extends StatelessWidget {
                       icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
                       color: NexusColors.brassBright,
                       tooltip: 'Volver',
+                      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                     ),
                     const Expanded(
                       child: Text(
@@ -81,28 +83,36 @@ class SettingsPage extends StatelessWidget {
                                   }
                                 },
                               ),
-                              if (settings.sfxEnabled) ...[
-                                SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    activeTrackColor: NexusColors.brassPrimary,
-                                    inactiveTrackColor: NexusColors.deskAbyss,
-                                    thumbColor: NexusColors.brassBright,
-                                  ),
-                                  child: Slider(
-                                    value: settings.sfxVolume,
-                                    min: 0.05,
-                                    max: 1.0,
-                                    onChanged: (v) => settingsService.updateInMemory(
-                                      settings.copyWith(sfxVolume: v),
-                                    ),
-                                    onChangeEnd: (_) {
-                                      settingsService.persistCurrent();
-                                      NexusAudioService.instance
-                                          .playSfx(NexusSfx.select);
-                                    },
-                                  ),
+                              AnimatedSize(
+                                duration: effectiveDuration(
+                                  context,
+                                  NexusTokens.animFast,
                                 ),
-                              ],
+                                curve: Curves.easeOutCubic,
+                                child: settings.sfxEnabled
+                                    ? SliderTheme(
+                                        data: SliderTheme.of(context).copyWith(
+                                          activeTrackColor: NexusColors.brassPrimary,
+                                          inactiveTrackColor: NexusColors.deskAbyss,
+                                          thumbColor: NexusColors.brassBright,
+                                        ),
+                                        child: Slider(
+                                          value: settings.sfxVolume,
+                                          min: 0.05,
+                                          max: 1.0,
+                                          onChanged: (v) =>
+                                              settingsService.updateInMemory(
+                                            settings.copyWith(sfxVolume: v),
+                                          ),
+                                          onChangeEnd: (_) {
+                                            settingsService.persistCurrent();
+                                            NexusAudioService.instance
+                                                .playSfx(NexusSfx.select);
+                                          },
+                                        ),
+                                      )
+                                    : const SizedBox(width: double.infinity),
+                              ),
                               const Divider(color: NexusColors.deskBorder, height: 18),
                               _SettingsToggleRow(
                                 icon: Icons.music_note_rounded,
@@ -113,25 +123,33 @@ class SettingsPage extends StatelessWidget {
                                   settings.copyWith(bgmEnabled: val),
                                 ),
                               ),
-                              if (settings.bgmEnabled) ...[
-                                SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    activeTrackColor: NexusColors.brassPrimary,
-                                    inactiveTrackColor: NexusColors.deskAbyss,
-                                    thumbColor: NexusColors.brassBright,
-                                  ),
-                                  child: Slider(
-                                    value: settings.bgmVolume,
-                                    min: 0.05,
-                                    max: 1.0,
-                                    onChanged: (v) => settingsService.updateInMemory(
-                                      settings.copyWith(bgmVolume: v),
-                                    ),
-                                    onChangeEnd: (_) =>
-                                        settingsService.persistCurrent(),
-                                  ),
+                              AnimatedSize(
+                                duration: effectiveDuration(
+                                  context,
+                                  NexusTokens.animFast,
                                 ),
-                              ],
+                                curve: Curves.easeOutCubic,
+                                child: settings.bgmEnabled
+                                    ? SliderTheme(
+                                        data: SliderTheme.of(context).copyWith(
+                                          activeTrackColor: NexusColors.brassPrimary,
+                                          inactiveTrackColor: NexusColors.deskAbyss,
+                                          thumbColor: NexusColors.brassBright,
+                                        ),
+                                        child: Slider(
+                                          value: settings.bgmVolume,
+                                          min: 0.05,
+                                          max: 1.0,
+                                          onChanged: (v) =>
+                                              settingsService.updateInMemory(
+                                            settings.copyWith(bgmVolume: v),
+                                          ),
+                                          onChangeEnd: (_) =>
+                                              settingsService.persistCurrent(),
+                                        ),
+                                      )
+                                    : const SizedBox(width: double.infinity),
+                              ),
                             ],
                           ),
                         ),
@@ -165,6 +183,43 @@ class SettingsPage extends StatelessWidget {
                                 onChanged: (val) => settingsService.update(
                                   settings.copyWith(highlightClueKeywords: val),
                                 ),
+                              ),
+                              const Divider(color: NexusColors.deskBorder, height: 18),
+                              _SettingsToggleRow(
+                                icon: Icons.motion_photos_off_rounded,
+                                title: 'Movimiento Reducido',
+                                subtitle:
+                                    'Simplifica animaciones, pulsos y transiciones',
+                                value: settings.reducedMotion,
+                                onChanged: (val) => settingsService.update(
+                                  settings.copyWith(reducedMotion: val),
+                                ),
+                              ),
+                              const Divider(color: NexusColors.deskBorder, height: 18),
+                              _SettingsActionRow(
+                                icon: Icons.school_rounded,
+                                title: 'Repetir guía interactiva',
+                                subtitle:
+                                    'Muestra la guía paso a paso al abrir tu próximo expediente (sin borrar progreso)',
+                                onTap: () async {
+                                  NexusAudioService.instance
+                                      .playSfx(NexusSfx.select);
+                                  await settingsService.update(
+                                    settings.copyWith(
+                                      replayOnboardingRequested: true,
+                                    ),
+                                  );
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context)
+                                    ..hideCurrentSnackBar()
+                                    ..showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'La guía interactiva aparecerá al abrir tu próximo expediente.',
+                                        ),
+                                      ),
+                                    );
+                                },
                               ),
                             ],
                           ),
@@ -225,7 +280,8 @@ class SettingsPage extends StatelessWidget {
                         const SizedBox(height: 24),
                         Center(
                           child: Text(
-                            'NEXUS MORTIS • EDICIÓN OFFLINE DE INVESTIGACIÓN',
+                            'NEXUS MORTIS • v1.0.0-beta',
+                            textAlign: TextAlign.center,
                             style: NexusTokens.archivalCode.copyWith(
                               color: NexusColors.textDisabled,
                             ),
@@ -263,44 +319,127 @@ class _SettingsToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: NexusColors.brassPrimary.withAlpha(26),
-            border: Border.all(color: NexusColors.brassBurnished.withAlpha(140)),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: NexusColors.brassPrimary.withAlpha(26),
+                    border: Border.all(
+                      color: NexusColors.brassBurnished.withAlpha(140),
+                    ),
+                  ),
+                  child: Icon(icon, color: NexusColors.brassBright, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: NexusTokens.dossierTitle.copyWith(fontSize: 14),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: NexusTokens.bodySecondary.copyWith(fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: value,
+                  activeThumbColor: NexusColors.brassBright,
+                  activeTrackColor: NexusColors.brassBurnished,
+                  inactiveThumbColor: NexusColors.textMuted,
+                  inactiveTrackColor: NexusColors.deskAbyss,
+                  onChanged: onChanged,
+                ),
+              ],
+            ),
           ),
-          child: Icon(icon, color: NexusColors.brassBright, size: 18),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: NexusTokens.dossierTitle.copyWith(fontSize: 14),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: NexusTokens.bodySecondary.copyWith(fontSize: 11.5),
-              ),
-            ],
+      ),
+    );
+  }
+}
+
+class _SettingsActionRow extends StatelessWidget {
+  const _SettingsActionRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: NexusColors.brassPrimary.withAlpha(26),
+                    border: Border.all(
+                      color: NexusColors.brassBurnished.withAlpha(140),
+                    ),
+                  ),
+                  child: Icon(icon, color: NexusColors.brassBright, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: NexusTokens.dossierTitle.copyWith(fontSize: 14),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: NexusTokens.bodySecondary.copyWith(fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: NexusColors.brassPrimary,
+                ),
+              ],
+            ),
           ),
         ),
-        Switch(
-          value: value,
-          activeThumbColor: NexusColors.brassBright,
-          activeTrackColor: NexusColors.brassBurnished,
-          inactiveThumbColor: NexusColors.textMuted,
-          inactiveTrackColor: NexusColors.deskAbyss,
-          onChanged: onChanged,
-        ),
-      ],
+      ),
     );
   }
 }

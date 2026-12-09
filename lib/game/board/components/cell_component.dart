@@ -28,6 +28,7 @@ class CellComponent extends PositionComponent with TapCallbacks, HoverCallbacks 
     this.objectLabel,
     this.onBlockedTapped,
     this.onHoverChanged,
+    this.reducedMotion = false,
     required super.position,
     required super.size,
   }) : _suspectInfoById = _buildSuspectInfoMap(allSuspects, victimId) {
@@ -61,6 +62,7 @@ class CellComponent extends PositionComponent with TapCallbacks, HoverCallbacks 
   final String? objectLabel;
   final void Function(String objectId, String? label)? onBlockedTapped;
   final void Function(CellComponent cell, bool isHovered)? onHoverChanged;
+  bool reducedMotion;
   final Map<String, _SuspectRenderEntry> _suspectInfoById;
 
   // Tintas de hover preasignadas para dibujar fuera de la caché sin asignaciones por frame
@@ -119,6 +121,16 @@ class CellComponent extends PositionComponent with TapCallbacks, HoverCallbacks 
   @visibleForTesting
   int get debugCacheBuildCount => _cacheBuildCount;
 
+  /// Activa o desactiva el modo de movimiento reducido en la celda.
+  void setReducedMotion(bool enabled) {
+    reducedMotion = enabled;
+    if (enabled) {
+      _stampProgress = 1.0;
+      _inkProgress = 1.0;
+      _tapRipple = 1.0;
+    }
+  }
+
   /// Restaura el estado de hover de la celda sin invalidar [_cachedPicture].
   void clearHover() {
     _hoverActive = false;
@@ -174,23 +186,30 @@ class CellComponent extends PositionComponent with TapCallbacks, HoverCallbacks 
     // Detectar transiciones de estado para animar con respuesta inmediata
     if (cellData.confirmedSuspectId != _prevConfirmedId) {
       if (cellData.confirmedSuspectId != null) {
-        _stampProgress = 0.0;
+        _stampProgress = reducedMotion ? 1.0 : 0.0;
       }
       _prevConfirmedId = cellData.confirmedSuspectId;
     }
 
     if (cellData.annotation != _prevAnnotation) {
       if (cellData.annotation == CellAnnotation.eliminated) {
-        _inkProgress = 0.0;
+        _inkProgress = reducedMotion ? 1.0 : 0.0;
       }
       _prevAnnotation = cellData.annotation;
     }
 
     if (cellData.candidateSuspectIds.length != _prevCandidateCount) {
       if (cellData.candidateSuspectIds.length > _prevCandidateCount) {
-        _tapRipple = 0.0;
+        _tapRipple = reducedMotion ? 1.0 : 0.0;
       }
       _prevCandidateCount = cellData.candidateSuspectIds.length;
+    }
+
+    if (reducedMotion) {
+      _stampProgress = 1.0;
+      _inkProgress = 1.0;
+      _tapRipple = 1.0;
+      return;
     }
 
     if (_stampProgress < 1.0) {
@@ -245,7 +264,13 @@ class CellComponent extends PositionComponent with TapCallbacks, HoverCallbacks 
       return;
     }
 
-    final activeId = getActiveSuspectId();
+    final needsActiveHighlight =
+        cellData.confirmedSuspectId != null || cands.isNotEmpty;
+    final rawActiveId = needsActiveHighlight ? getActiveSuspectId() : null;
+    final isActiveInCell = rawActiveId != null &&
+        (cellData.confirmedSuspectId == rawActiveId ||
+            cands.contains(rawActiveId));
+    final effectiveActiveId = isActiveInCell ? rawActiveId : null;
     final portraitCount = PortraitSpriteCache.instance.loadedCount;
 
     if (_cachedPicture == null ||
@@ -254,13 +279,13 @@ class CellComponent extends PositionComponent with TapCallbacks, HoverCallbacks 
         _cachedConfirmedId != cellData.confirmedSuspectId ||
         _cachedAnnotation != cellData.annotation ||
         _cachedAutoEliminated != cellData.isAutoEliminated ||
-        _cachedActiveId != activeId ||
+        _cachedActiveId != effectiveActiveId ||
         _cachedPortraitCount != portraitCount ||
         !_matchesCandidates(cands, _cachedCandidateIds)) {
       _disposeCache();
       final recorder = ui.PictureRecorder();
       final recCanvas = ui.Canvas(recorder, ui.Rect.fromLTWH(0, 0, w, h));
-      _renderLive(recCanvas, w, h, activeIdOverride: activeId);
+      _renderLive(recCanvas, w, h, activeIdOverride: effectiveActiveId);
       _cachedPicture = recorder.endRecording();
       _cacheBuildCount++;
       _cachedW = w;
@@ -268,7 +293,7 @@ class CellComponent extends PositionComponent with TapCallbacks, HoverCallbacks 
       _cachedConfirmedId = cellData.confirmedSuspectId;
       _cachedAnnotation = cellData.annotation;
       _cachedAutoEliminated = cellData.isAutoEliminated;
-      _cachedActiveId = activeId;
+      _cachedActiveId = effectiveActiveId;
       _cachedPortraitCount = portraitCount;
       _cachedCandidateIds = List<String>.of(cands, growable: false);
     }

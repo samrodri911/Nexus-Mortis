@@ -1,16 +1,21 @@
 import 'package:flame/components.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show SystemMouseCursors;
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
+import 'package:nexus_mortis/game/board/components/board_effects_component.dart';
 import 'package:nexus_mortis/game/board/components/cell_component.dart';
 import 'package:nexus_mortis/game/board/components/desk_backdrop_component.dart';
 import 'package:nexus_mortis/game/board/components/floor_plan_component.dart';
 import 'package:nexus_mortis/game/board/components/furniture_layer_component.dart';
+import 'package:nexus_mortis/game/board/components/hint_highlight_component.dart';
 import 'package:nexus_mortis/game/board/components/walls_overlay_component.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
+import 'package:nexus_mortis/game/board/models/cell_annotation.dart';
 import 'package:nexus_mortis/game/board/models/tool_mode.dart';
 import 'package:nexus_mortis/game/board/services/board_layout_metrics.dart';
 import 'package:nexus_mortis/game/board/services/zone_geometry_builder.dart';
+import 'package:nexus_mortis/game/hints/models/hint_visual_focus.dart';
 import 'package:nexus_mortis/game/puzzles/models/cell_position.dart';
 import 'package:nexus_mortis/game/visual/services/visual_map_builder.dart';
 
@@ -28,12 +33,16 @@ class BoardComponent extends Component {
     required this.boardSize,
     this.victimId,
     this.onObjectInspected,
+    this.onInvalidCellTapped,
+    this.reducedMotion = false,
   });
 
   final BoardController controller;
   Vector2 boardSize;
   final String? victimId;
   final void Function(String objectId, String? label)? onObjectInspected;
+  final void Function(String message)? onInvalidCellTapped;
+  bool reducedMotion;
 
   static const _geometryBuilder = ZoneGeometryBuilder();
 
@@ -46,11 +55,24 @@ class BoardComponent extends Component {
   FloorPlanComponent? _floorPlanComponent;
   FurnitureLayerComponent? _furnitureLayerComponent;
   WallsOverlayComponent? _wallsOverlayComponent;
+  BoardEffectsComponent? _effectsComponent;
+  HintHighlightComponent? _hintHighlightComponent;
   final List<List<CellComponent>> _cellComponents = [];
+  final Map<String, CellPosition> _knownConfirmed = {};
   late BoardLayoutMetrics _metrics;
   late ZoneGeometryResult _geometry;
   String? _pendingHighlightedZoneId;
+  HintVisualFocus? _pendingHintFocus;
   CellComponent? _hoveredCell;
+
+  @visibleForTesting
+  HintHighlightComponent? get hintHighlightComponent => _hintHighlightComponent;
+
+  @visibleForTesting
+  BoardEffectsComponent? get effectsComponent => _effectsComponent;
+
+  @visibleForTesting
+  FloorPlanComponent? get floorPlanComponent => _floorPlanComponent;
 
   @visibleForTesting
   CellComponent? cellComponentAt(int row, int col) {
@@ -120,6 +142,7 @@ class BoardComponent extends Component {
       geometry: _geometry,
       visualPlan: visualPlan,
       highlightedZoneId: _pendingHighlightedZoneId,
+      reducedMotion: reducedMotion,
       size: Vector2(_metrics.boardWidth, _metrics.boardHeight),
     )..position = Vector2(_metrics.offsetX, _metrics.offsetY);
     _floorPlanComponent = floorPlan;
@@ -162,9 +185,11 @@ class BoardComponent extends Component {
           objectLabel: objectLabel,
           onBlockedTapped: (objId, label) {
             NexusAudioService.instance.playSfx(NexusSfx.select);
+            _effectsComponent?.triggerFurnitureInspect(CellPosition(r, c));
             onObjectInspected?.call(objId, label);
           },
           onHoverChanged: _handleCellHoverChanged,
+          reducedMotion: reducedMotion,
           position: _metrics.getCellPosition(r, c),
           size: Vector2(_metrics.tileSize, _metrics.tileSize),
         );
@@ -173,6 +198,32 @@ class BoardComponent extends Component {
       }
       _cellComponents.add(rowList);
     }
+
+    _syncKnownConfirmations();
+    controller.version.addListener(_onControllerMutated);
+
+    // 5. Capa 34: Efectos funcionales efímeros (Auto-X, inspección, rechazos)
+    final effectsComp = BoardEffectsComponent(
+      metrics: _metrics,
+      viewportSize: boardSize.clone(),
+      reducedMotion: reducedMotion,
+    );
+    _effectsComponent = effectsComp;
+    await add(effectsComp);
+
+    // 6. Capa 35: Resaltado temporal de ayudas contextuales
+    final hintHighlight = HintHighlightComponent(
+      metrics: _metrics,
+      zones: controller.zones,
+      viewportSize: boardSize.clone(),
+      reducedMotion: reducedMotion,
+    );
+    if (_pendingHintFocus != null) {
+      hintHighlight.showFocus(_pendingHintFocus!);
+      _pendingHintFocus = null;
+    }
+    _hintHighlightComponent = hintHighlight;
+    await add(hintHighlight);
   }
 
   void _handleCellHoverChanged(CellComponent cell, bool isHovered) {
@@ -192,15 +243,77 @@ class BoardComponent extends Component {
   }
 
   /// Limpia el hover activo y restaura el cursor por defecto al salir del tablero.
-  void clearHoverState() {
+  void clearHoverState({bool updateCursor = true}) {
     _hoveredCell?.clearHover();
     _hoveredCell = null;
-    findGame()?.mouseCursor = SystemMouseCursors.basic;
+    if (!updateCursor) return;
+    final game = findGame();
+    if (game == null || game.mouseCursor != SystemMouseCursors.click) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      return;
+    }
+    game.mouseCursor = SystemMouseCursors.basic;
+  }
+
+  /// Muestra un foco visual contextual para la ayuda recibida.
+  void showHintVisualFocus(HintVisualFocus focus) {
+    final comp = _hintHighlightComponent;
+    if (comp != null) {
+      comp.showFocus(focus);
+    } else {
+      _pendingHintFocus = focus;
+    }
+  }
+
+  /// Limpia el resaltado visual temporal de ayudas.
+  void clearHintVisualFocus() {
+    _pendingHintFocus = null;
+    _hintHighlightComponent?.clearFocus();
+  }
+
+  /// Actualiza la preferencia de movimiento reducido en todas las capas del tablero.
+  void setReducedMotion(bool enabled) {
+    reducedMotion = enabled;
+    _floorPlanComponent?.setReducedMotion(enabled);
+    _effectsComponent?.reducedMotion = enabled;
+    _hintHighlightComponent?.reducedMotion = enabled;
+    for (final row in _cellComponents) {
+      for (final cell in row) {
+        cell.setReducedMotion(enabled);
+      }
+    }
+  }
+
+  void _syncKnownConfirmations() {
+    _knownConfirmed.clear();
+    for (final s in controller.suspects) {
+      final pos = controller.getConfirmedPosition(s.id);
+      if (pos != null) {
+        _knownConfirmed[s.id] = pos;
+      }
+    }
+  }
+
+  void _onControllerMutated() {
+    for (final s in controller.suspects) {
+      final currentPos = controller.getConfirmedPosition(s.id);
+      final prevPos = _knownConfirmed[s.id];
+      if (currentPos != null && currentPos != prevPos) {
+        _knownConfirmed[s.id] = currentPos;
+        _effectsComponent?.triggerAutoEliminationSweep(currentPos);
+      } else if (currentPos == null && prevPos != null) {
+        _knownConfirmed.remove(s.id);
+      }
+    }
   }
 
   @override
   void onRemove() {
+    controller.version.removeListener(_onControllerMutated);
     clearHoverState();
+    clearHintVisualFocus();
+    _effectsComponent?.clearEffects();
     super.onRemove();
   }
 
@@ -242,6 +355,9 @@ class BoardComponent extends Component {
     _wallsOverlayComponent?.position = boardOffset;
     _wallsOverlayComponent?.updateGeometry(_geometry, boardDim);
 
+    _effectsComponent?.updateMetrics(_metrics, boardSize.clone());
+    _hintHighlightComponent?.updateMetrics(_metrics, boardSize.clone());
+
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         if (r < _cellComponents.length && c < _cellComponents[r].length) {
@@ -275,15 +391,43 @@ class BoardComponent extends Component {
   }
 
   void _onCellTapped(int row, int col) {
+    clearHintVisualFocus();
+    final cell = controller.cells[row][col];
+    final prevCount = cell.candidateSuspectIds.length;
+    final prevAnn = cell.annotation;
+
     final changed = controller.toggleMark(row, col);
     if (changed) {
+      final removed = (cell.annotation == CellAnnotation.none &&
+              prevAnn == CellAnnotation.eliminated) ||
+          cell.candidateSuspectIds.length < prevCount;
+      if (removed) {
+        _effectsComponent?.triggerMarkRemoved(CellPosition(row, col));
+      }
       final sfx = controller.activeTool == ToolMode.eliminated
           ? NexusSfx.eliminate
           : NexusSfx.candidate;
       NexusAudioService.instance.playSfx(sfx);
-    } else if (controller.activeTool == ToolMode.candidate &&
+      return;
+    }
+
+    _effectsComponent?.triggerCellRejected(CellPosition(row, col));
+    if (controller.activeTool == ToolMode.candidate &&
         controller.selectedSuspect == null) {
       NexusAudioService.instance.playSfx(NexusSfx.error);
+      return;
+    }
+    if (cell.confirmedSuspectId != null) {
+      NexusAudioService.instance.playSfx(NexusSfx.error);
+      onInvalidCellTapped?.call(
+        'Casilla sellada: usa «Deshacer» abajo si deseas corregirla',
+      );
+    } else if (controller.activeTool == ToolMode.candidate &&
+        cell.annotation == CellAnnotation.eliminated) {
+      NexusAudioService.instance.playSfx(NexusSfx.error);
+      onInvalidCellTapped?.call(
+        'Casilla descartada con X: quita la X antes de anotar',
+      );
     }
   }
 

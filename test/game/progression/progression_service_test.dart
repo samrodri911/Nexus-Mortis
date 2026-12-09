@@ -30,7 +30,7 @@ void main() {
 
       expect(credited.coins, 100);
       expect(credited.stars, 3);
-      expect(service.progress.coins, 600);
+      expect(service.progress.coins, 300);
       expect(service.progress.totalStars, 3);
       expect(service.progress.completedCases['case_001']?.starsEarned, 3);
     });
@@ -49,7 +49,7 @@ void main() {
 
       expect(replayCredited.coins, 0);
       expect(replayCredited.stars, 0);
-      expect(service.progress.coins, 575);
+      expect(service.progress.coins, 275);
       expect(service.progress.totalStars, 2);
       verify(() => repo.saveProgress(any())).called(1);
     });
@@ -69,7 +69,7 @@ void main() {
       expect(upgradeCredited.stars, 2);
       expect(upgradeCredited.coins, 50);
       expect(service.progress.totalStars, 3);
-      expect(service.progress.coins, 500 + 50 + 50);
+      expect(service.progress.coins, 200 + 50 + 50);
       expect(service.progress.completedCases['case_001']?.starsEarned, 3);
     });
   });

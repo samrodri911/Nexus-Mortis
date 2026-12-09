@@ -106,7 +106,7 @@ void main() {
       expect(result!.solved, isTrue);
       expect(sessionService.currentSession?.status, equals(GameSessionStatus.solved));
       expect(progressionService.isCaseCompleted(demoCase001.id), isTrue);
-      expect(progressionService.progress.coins, greaterThan(500));
+      expect(progressionService.progress.coins, greaterThan(200));
     });
 
     test('submitKillerDeduction funciona correctamente incluso si la sesión estaba en estado paused', () async {

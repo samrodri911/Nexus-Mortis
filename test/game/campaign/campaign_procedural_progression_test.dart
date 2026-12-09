@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus_mortis/data/repositories/in_memory_campaign_case_repository.dart';
 import 'package:nexus_mortis/game/difficulty/difficulty_analyzer.dart';
@@ -156,15 +158,15 @@ void main() {
         }
       }
 
-      print('═══════════════════════════════════════════════════════════════════════════════');
-      print('REPORTE DE AUDITORÍA — PISTAS GENERALES EN CAMPAÑA PROCEDURAL (50 NIVELES)');
-      print('═══════════════════════════════════════════════════════════════════════════════');
-      print('Total de Casos Evaluados: 50');
-      print('Casos con Pistas Generales Activas: $casesWithGlobalRules (${(casesWithGlobalRules / 50 * 100).toStringAsFixed(1)}%)');
-      print('Total de Pistas Generales Generadas: $totalGlobalRulesCount');
-      print('Reducción Total de Candidatos por Pistas Generales: $totalDomainReductionByGlobalRules');
-      print('Promedio de Reducción por Pista General: ${(totalDomainReductionByGlobalRules / (totalGlobalRulesCount > 0 ? totalGlobalRulesCount : 1)).toStringAsFixed(2)} candidatos');
-      print('═══════════════════════════════════════════════════════════════════════════════');
+      stdout.writeln('═══════════════════════════════════════════════════════════════════════════════');
+      stdout.writeln('REPORTE DE AUDITORÍA — PISTAS GENERALES EN CAMPAÑA PROCEDURAL (50 NIVELES)');
+      stdout.writeln('═══════════════════════════════════════════════════════════════════════════════');
+      stdout.writeln('Total de Casos Evaluados: 50');
+      stdout.writeln('Casos con Pistas Generales Activas: $casesWithGlobalRules (${(casesWithGlobalRules / 50 * 100).toStringAsFixed(1)}%)');
+      stdout.writeln('Total de Pistas Generales Generadas: $totalGlobalRulesCount');
+      stdout.writeln('Reducción Total de Candidatos por Pistas Generales: $totalDomainReductionByGlobalRules');
+      stdout.writeln('Promedio de Reducción por Pista General: ${(totalDomainReductionByGlobalRules / (totalGlobalRulesCount > 0 ? totalGlobalRulesCount : 1)).toStringAsFixed(2)} candidatos');
+      stdout.writeln('═══════════════════════════════════════════════════════════════════════════════');
 
       // La tendencia general de los scores debe ser ascendente en promedio
       final firstBlockAvg = scores.take(10).reduce((a, b) => a + b) / 10;

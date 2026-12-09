@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:nexus_mortis/game/puzzles/data/demo_case_001.dart';
 import 'package:nexus_mortis/game/puzzles/data/demo_case_002.dart';
 import 'package:nexus_mortis/game/puzzles/data/demo_case_003.dart';
@@ -13,10 +15,10 @@ void main() {
   ];
 
   for (final c in cases) {
-    print('Checking ${c.id}...');
+    stdout.writeln('Checking ${c.id}...');
     final result = simulator.simulate(c, c.clues);
-    print('  Steps: ${result.steps}');
-    print('  Victim candidate cells: ${result.victimCandidateCells}');
-    print('  Solved: ${result.solved}');
+    stdout.writeln('  Steps: ${result.steps}');
+    stdout.writeln('  Victim candidate cells: ${result.victimCandidateCells}');
+    stdout.writeln('  Solved: ${result.solved}');
   }
 }

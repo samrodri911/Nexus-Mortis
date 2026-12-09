@@ -3,7 +3,9 @@ import 'package:idb_shim/idb_client_memory.dart';
 import 'package:nexus_mortis/core/services/nexus_settings_service.dart';
 import 'package:nexus_mortis/core/services/settings_storage.dart';
 import 'package:nexus_mortis/core/services/settings_storage_web.dart';
+import 'package:nexus_mortis/data/local/local_storage_bundle.dart';
 import 'package:nexus_mortis/data/local/storage_exception.dart';
+import 'package:nexus_mortis/data/models/campaign_case_record.dart';
 import 'package:nexus_mortis/data/local/web/web_achievement_repository.dart';
 import 'package:nexus_mortis/data/local/web/web_active_game_repository.dart';
 import 'package:nexus_mortis/data/local/web/web_campaign_case_repository.dart';
@@ -316,5 +318,340 @@ void main() {
       expect(service.lastStorageError.value, isNull);
       expect(failingStorage.stored, isNotNull);
     });
+
+    test(
+      'WebProgressRepository, WebStatisticsRepository y WebAchievementRepository recuperan corrupción parcial preservando datos válidos y sin bloquear por progreso válido + stats corruptas',
+      () async {
+        final factory = newIdbFactoryMemory();
+        final db = await WebStorageDatabase.open(
+          factory,
+          dbName: 'nexus_mortis_web_partial_corruption',
+        );
+        addTearDown(db.close);
+
+        // Progreso válido mezclado con entrada aislada sin caseId y otra con tipo inválido
+        await db.putMap(
+          WebStorageDatabase.progressStore,
+          'default',
+          <String, dynamic>{
+            'coins': 640,
+            'totalStars': 5,
+            'completedCases': {
+              'case_001': {'caseId': 'case_001', 'completed': true, 'starsEarned': 3},
+              'case_missing_id': {'completed': true, 'starsEarned': 2},
+              'case_bad_type': {'caseId': 'case_bad_type', 'completed': 'si', 'starsEarned': 2},
+            },
+          },
+          operation: 'seedProgress',
+          errorMessage: 'seed',
+        );
+
+        // Estadísticas con tipo incompatible en puzzlesSolved pero contadores válidos restantes
+        await db.putMap(
+          WebStorageDatabase.statisticsStore,
+          'default',
+          <String, dynamic>{
+            'puzzlesSolved': 'no_es_numero',
+            'totalPlayTimeSeconds': 320,
+            'totalHintsUsed': 1,
+            'totalCoinsEarned': 400,
+            'totalStarsEarned': 9,
+            'campaignCasesSolved': 3,
+            'proceduralCasesSolved': 0,
+            'bestStarsPerCase': {
+              'case_001': 3,
+              'case_corrupt': 'tres',
+            },
+          },
+          operation: 'seedStats',
+          errorMessage: 'seed',
+        );
+
+        // Logros con entrada válida y entrada corrupta
+        await db.putMap(
+          WebStorageDatabase.achievementsStore,
+          'default',
+          <String, dynamic>{
+            'first_case': {
+              'achievementId': 'first_case',
+              'currentValue': 1,
+              'isUnlocked': true,
+              'unlockedAt': DateTime(2026, 6, 1).toIso8601String(),
+            },
+            'corrupt_ach': {
+              'achievementId': 'corrupt_ach',
+              'currentValue': 'cien',
+              'isUnlocked': 'yes',
+            },
+          },
+          operation: 'seedAch',
+          errorMessage: 'seed',
+        );
+
+        final progressRepo = WebProgressRepository(db);
+        final statsRepo = WebStatisticsRepository(db);
+        final achRepo = WebAchievementRepository(db);
+
+        final progress = await progressRepo.loadProgress();
+        expect(progress.coins, 640);
+        expect(progress.totalStars, 5);
+        expect(progress.completedCases.keys, equals({'case_001'}));
+
+        final stats = await statsRepo.loadStatistics();
+        expect(stats.puzzlesSolved, 0);
+        expect(stats.totalPlayTime.inSeconds, 320);
+        expect(stats.campaignCasesSolved, 3);
+        expect(stats.bestStarsPerCase, equals({'case_001': 3}));
+
+        final achs = await achRepo.loadAchievements();
+        expect(achs.keys, equals({'first_case'}));
+        expect(achs['first_case']!.isUnlocked, isTrue);
+
+        // Verificar que saveAll fusiona logros sin borrar los previos
+        await achRepo.saveAll([
+          const AchievementProgress(
+            achievementId: 'first_3_stars',
+            currentValue: 1,
+            isUnlocked: true,
+          ),
+        ]);
+        final mergedAchs = await achRepo.loadAchievements();
+        expect(mergedAchs.keys, containsAll(['first_case', 'first_3_stars']));
+      },
+    );
+
+    test(
+      'IndexedDB recupera raíz corrupta (no-Map) limpiando solo el almacén afectado sin bloquear arranque ni tocar progreso válido',
+      () async {
+        final factory = newIdbFactoryMemory();
+        final db = await WebStorageDatabase.open(
+          factory,
+          dbName: 'nexus_mortis_web_root_corrupt',
+        );
+        addTearDown(db.close);
+
+        final progressRepo = WebProgressRepository(db);
+        await progressRepo.saveProgress(
+          PlayerProgress.empty().copyWithCompletion(
+            caseId: 'case_001',
+            earnedCoins: 100,
+            earnedStars: 3,
+          ),
+        );
+
+        // Escribir directamente un String corrupto en el store de estadísticas
+        final rawDb = db.requireOpen('seedRaw');
+        final txn = rawDb.transaction(WebStorageDatabase.statisticsStore, idbModeReadWrite);
+        await txn.objectStore(WebStorageDatabase.statisticsStore).put('STRING_CORRUPTO', 'default');
+        await txn.completed;
+
+        final statsRepo = WebStatisticsRepository(db);
+        final stats = await statsRepo.loadStatistics();
+        expect(stats.puzzlesSolved, 0);
+        expect(stats.bestStarsPerCase, isEmpty);
+
+        // Progreso válido permanece completamente intacto
+        final progress = await progressRepo.loadProgress();
+        expect(progress.coins, 300);
+        expect(progress.completedCases['case_001']?.starsEarned, 3);
+      },
+    );
+
+    test(
+      'si falla la reescritura del registro saneado tras corrupción parcial, la carga recuperada en memoria NO se bloquea',
+      () async {
+        final factory = newIdbFactoryMemory();
+        final baseDb = await WebStorageDatabase.open(
+          factory,
+          dbName: 'nexus_mortis_web_rewrite_fail',
+        );
+        addTearDown(baseDb.close);
+
+        await baseDb.putMap(
+          WebStorageDatabase.progressStore,
+          'default',
+          <String, dynamic>{
+            'coins': 'invalido',
+            'totalStars': 3,
+            'completedCases': {
+              'case_001': {'caseId': 'case_001', 'completed': true, 'starsEarned': 3},
+            },
+          },
+          operation: 'seed',
+          errorMessage: 'seed',
+        );
+
+        final rawMap = await baseDb.readMap(
+          WebStorageDatabase.progressStore,
+          'default',
+          operation: 'read',
+          errorMessage: 'read',
+        );
+        expect(rawMap, isNotNull);
+
+        final failingRewriteDb = _FailingWriteWebDb(baseDb);
+        final repo = WebProgressRepository(failingRewriteDb);
+        final recovered = await repo.loadProgress();
+        expect(recovered.totalStars, 3);
+        expect(recovered.completedCases.keys, equals({'case_001'}));
+      },
+    );
+
+    test(
+      'WebActiveGameRepository limpia raíz corrupta (no-Map) en active_game sin bloquear arranque',
+      () async {
+        final factory = newIdbFactoryMemory();
+        final db = await WebStorageDatabase.open(
+          factory,
+          dbName: 'nexus_mortis_web_active_root_corrupt',
+        );
+        addTearDown(db.close);
+
+        final rawDb = db.requireOpen('seedActiveCorrupt');
+        final txn = rawDb.transaction(
+          WebStorageDatabase.activeGameStore,
+          idbModeReadWrite,
+        );
+        await txn
+            .objectStore(WebStorageDatabase.activeGameStore)
+            .put('NO_ES_UN_MAP', 'default');
+        await txn.completed;
+
+        final repo = WebActiveGameRepository(db);
+        expect(await repo.loadGame(), isNull);
+
+        // Verificar que la clave corrupta quedó eliminada
+        final afterMap = await db.readMap(
+          WebStorageDatabase.activeGameStore,
+          'default',
+          operation: 'verifyClean',
+          errorMessage: 'verifyClean',
+        );
+        expect(afterMap, isNull);
+      },
+    );
+
+    test(
+      'WebCampaignCaseRepository descarta registros corruptos preservando expedientes válidos',
+      () async {
+        final factory = newIdbFactoryMemory();
+        final db = await WebStorageDatabase.open(
+          factory,
+          dbName: 'nexus_mortis_web_campaign_corrupt',
+        );
+        addTearDown(db.close);
+
+        final repo = WebCampaignCaseRepository(db);
+        await repo.saveCases([
+          const CampaignCaseRecord(
+            caseId: 'case_001',
+            caseIndex: 0,
+            title: 'Caso válido',
+            description: 'Desc',
+            difficulty: 'easy',
+            seed: 101,
+            rows: 4,
+            columns: 4,
+            suspects: 4,
+            objects: 2,
+          ),
+        ]);
+
+        final rawDb = db.requireOpen('seedCampaignCorrupt');
+        final txn = rawDb.transaction(
+          WebStorageDatabase.campaignCasesStore,
+          idbModeReadWrite,
+        );
+        await txn
+            .objectStore(WebStorageDatabase.campaignCasesStore)
+            .put('CORRUPT_ENTRY', 'case_corrupt_1');
+        await txn.completed;
+
+        final cases = await repo.getAllCases();
+        expect(cases.length, equals(1));
+        expect(cases.first.caseId, equals('case_001'));
+        expect(await repo.getCaseById('case_corrupt_1'), isNull);
+      },
+    );
+
+    test(
+      'LocalStorageBundle.inMemory opera en modo sesión temporal (isEphemeral == true)',
+      () async {
+        final bundle = LocalStorageBundle.inMemory();
+        expect(bundle.isEphemeral, isTrue);
+
+        final initial = await bundle.progressRepository.loadProgress();
+        expect(initial.coins, 200);
+
+        final updated = initial.copyWithCompletion(
+          caseId: 'case_001',
+          earnedCoins: 50,
+          earnedStars: 2,
+        );
+        await bundle.progressRepository.saveProgress(updated);
+        expect((await bundle.progressRepository.loadProgress()).coins, 250);
+
+        await bundle.activeGameRepository.saveGame(
+          ActiveGameState(
+            caseId: 'case_002',
+            cells: const [],
+            savedAt: DateTime(2026, 6, 1),
+          ),
+        );
+        expect((await bundle.activeGameRepository.loadGame())?.caseId, 'case_002');
+      },
+    );
   });
+}
+
+class _FailingWriteWebDb implements WebStorageDatabase {
+  _FailingWriteWebDb(this._inner);
+
+  final WebStorageDatabase _inner;
+
+  @override
+  bool get isOpen => _inner.isOpen;
+
+  @override
+  Database requireOpen(String operation) => _inner.requireOpen(operation);
+
+  @override
+  void close() => _inner.close();
+
+  @override
+  Future<Map<String, dynamic>?> readMap(
+    String storeName,
+    String key, {
+    required String operation,
+    required String errorMessage,
+  }) =>
+      _inner.readMap(storeName, key, operation: operation, errorMessage: errorMessage);
+
+  @override
+  Future<void> putMap(
+    String storeName,
+    String key,
+    Map<String, dynamic> value, {
+    required String operation,
+    required String errorMessage,
+  }) async {
+    throw StorageException(operation: operation, message: 'Escritura simulada fallida');
+  }
+
+  @override
+  Future<void> deleteKey(
+    String storeName,
+    String key, {
+    required String operation,
+    required String errorMessage,
+  }) =>
+      _inner.deleteKey(storeName, key, operation: operation, errorMessage: errorMessage);
+
+  @override
+  Future<void> clearStore(
+    String storeName, {
+    required String operation,
+    required String errorMessage,
+  }) =>
+      _inner.clearStore(storeName, operation: operation, errorMessage: errorMessage);
 }

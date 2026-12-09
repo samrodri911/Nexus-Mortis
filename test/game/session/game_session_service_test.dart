@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:nexus_mortis/data/local/local_storage_bundle.dart';
 import 'package:nexus_mortis/data/repositories/achievement_repository.dart';
 import 'package:nexus_mortis/data/repositories/active_game_repository.dart';
+import 'package:nexus_mortis/data/repositories/in_memory_campaign_case_repository.dart';
 import 'package:nexus_mortis/data/repositories/progress_repository.dart';
 import 'package:nexus_mortis/data/repositories/statistics_repository.dart';
+import 'package:nexus_mortis/main.dart' show closeStorageAfterFlush;
 import 'package:nexus_mortis/game/achievements/models/achievement_progress.dart';
 import 'package:nexus_mortis/game/achievements/services/achievement_service.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
@@ -287,9 +292,11 @@ void main() {
       expect(result.hintsUsed, 0);
       expect(result.mistakes, 0);
 
-      // Progreso
+      // Progreso: 200 iniciales + 100 caso + 100 bonos de logros
+      // (first_case +25, no_hints +25, solve_10_cases +25, first_3_stars +25)
       expect(progressionService.isCaseCompleted(testCase.id), isTrue);
-      expect(progressionService.progress.coins, 500 + 100);
+      expect(result.achievementCoinsEarned, 100);
+      expect(progressionService.progress.coins, 200 + 100 + 100);
       expect(progressionService.progress.totalStars, 3);
 
       // Estadísticas
@@ -302,6 +309,7 @@ void main() {
       expect(achievementService.isUnlocked('first_case'), isTrue);
       expect(achievementService.isUnlocked('first_3_stars'), isTrue);
       expect(achievementService.isUnlocked('no_hints'), isTrue);
+      expect(achievementService.isUnlocked('solve_10_cases'), isTrue);
 
       verify(() => mockActiveGameRepo.clearGame()).called(1);
       verify(() => mockStatsRepo.saveStatistics(any())).called(1);
@@ -328,7 +336,7 @@ void main() {
       final res2 = await sessionService.completeGame();
 
       expect(res1, equals(res2));
-      expect(progressionService.progress.coins, 500 + 100);
+      expect(progressionService.progress.coins, 200 + 100 + 100);
       expect(progressionService.progress.totalStars, 3);
       expect(statisticsService.statistics.puzzlesSolved, 1);
       verify(() => mockStatsRepo.saveStatistics(any())).called(1);
@@ -438,17 +446,19 @@ void main() {
       final firstResult = await sessionService.completeGame();
       expect(firstResult.stars, 1);
       expect(firstResult.coinsEarned, 50);
-      expect(progressionService.progress.coins, 550);
+      expect(firstResult.achievementCoinsEarned, 50);
+      expect(progressionService.progress.coins, 300);
       expect(progressionService.progress.totalStars, 1);
 
       sessionService.clearSession();
 
-      // Rejugar logrando 3 estrellas (0 pistas, 0 errores -> 100 monedas brutas -> +50 delta)
+      // Rejugar logrando 3 estrellas (0 pistas, 0 errores -> 100 monedas brutas -> +50 delta + 25 no_hints + 25 first_3_stars)
       await sessionService.startNewGame(testCase);
       final replayResult = await sessionService.completeGame();
       expect(replayResult.stars, 3);
       expect(replayResult.coinsEarned, 50);
-      expect(progressionService.progress.coins, 600);
+      expect(replayResult.achievementCoinsEarned, 50);
+      expect(progressionService.progress.coins, 400);
       expect(progressionService.progress.totalStars, 3);
       expect(progressionService.progress.completedCases[testCase.id]?.starsEarned, 3);
       expect(statisticsService.statistics.puzzlesSolved, 1);
@@ -555,4 +565,431 @@ void main() {
       expect(restored.activeTool, equals(ToolMode.candidate));
     });
   });
+
+  group('Consistencia de completeGame() y recuperación tras fallo/reinicio', () {
+    test('fallo al guardar progreso no desincroniza memoria y el reintento acredita recompensas exactas', () async {
+      await sessionService.startNewGame(testCase);
+
+      var failProgress = true;
+      when(() => mockProgressRepo.saveProgress(any())).thenAnswer((_) async {
+        if (failProgress) throw Exception('Progress write failed');
+      });
+
+      await expectLater(sessionService.completeGame(), throwsException);
+      expect(progressionService.isCaseCompleted(testCase.id), isFalse);
+      expect(progressionService.progress.coins, 200);
+      expect(statisticsService.statistics.puzzlesSolved, 0);
+
+      failProgress = false;
+      final res = await sessionService.completeGame();
+      expect(res.coinsEarned, 100);
+      expect(res.achievementCoinsEarned, 100);
+      expect(res.stars, 3);
+      expect(progressionService.progress.coins, 200 + 100 + 100);
+      expect(statisticsService.statistics.puzzlesSolved, 1);
+      verify(() => mockActiveGameRepo.clearGame()).called(1);
+    });
+
+    test('fallos secuenciales en estadísticas, logros y clearGame permiten reintento sin duplicar recompensas ni métricas', () async {
+      await sessionService.startNewGame(testCase);
+      sessionService.recordHintUsed();
+
+      var failStats = true;
+      var failAch = true;
+      var failClear = true;
+
+      when(() => mockStatsRepo.saveStatistics(any())).thenAnswer((_) async {
+        if (failStats) throw Exception('Stats write failed');
+      });
+      when(() => mockAchRepo.saveAll(any())).thenAnswer((_) async {
+        if (failAch) throw Exception('Ach write failed');
+      });
+      when(() => mockActiveGameRepo.clearGame()).thenAnswer((_) async {
+        if (failClear) throw Exception('Clear write failed');
+      });
+
+      // 1. Falla estadísticas (progreso ya persistido, activeGame sigue sin borrarse)
+      await expectLater(sessionService.completeGame(), throwsException);
+      expect(progressionService.progress.coins, 275); // 200 + 50 (easy) + 25 (2★)
+      expect(statisticsService.statistics.puzzlesSolved, 0);
+      verifyNever(() => mockActiveGameRepo.clearGame());
+
+      // 2. Estadísticas pasa y falla logros -> no duplica progreso
+      failStats = false;
+      await expectLater(sessionService.completeGame(), throwsException);
+      expect(progressionService.progress.coins, 275);
+      expect(statisticsService.statistics.puzzlesSolved, 1);
+      expect(achievementService.isUnlocked('first_case'), isFalse);
+
+      // 3. Logros pasa (first_case +25, solve_10_cases +25) y falla clearGame -> no duplica ni progreso ni estadísticas
+      failAch = false;
+      await expectLater(sessionService.completeGame(), throwsException);
+      expect(progressionService.progress.coins, 325);
+      expect(statisticsService.statistics.puzzlesSolved, 1);
+      expect(statisticsService.statistics.totalHintsUsed, 1);
+      expect(achievementService.isUnlocked('first_case'), isTrue);
+
+      // 4. clearGame pasa -> termina limpiamente con mismo resultado
+      failClear = false;
+      final result = await sessionService.completeGame();
+      expect(result.coinsEarned, 75);
+      expect(result.achievementCoinsEarned, 50);
+      expect(result.stars, 2);
+      expect(progressionService.progress.coins, 325);
+      expect(statisticsService.statistics.puzzlesSolved, 1);
+      expect(statisticsService.statistics.totalHintsUsed, 1);
+      expect(sessionService.currentSession?.status, GameSessionStatus.solved);
+
+      // Repetición posterior tras solved sigue idempotente
+      final repeated = await sessionService.completeGame();
+      expect(repeated.coinsEarned, 75);
+      expect(progressionService.progress.coins, 325);
+      verify(() => mockStatsRepo.saveStatistics(any())).called(2); // fallo + éxito único
+    });
+
+    test('llamadas concurrentes duplicadas a completeGame comparten resultado sin duplicación', () async {
+      await sessionService.startNewGame(testCase);
+      final gate = Completer<void>();
+      when(() => mockStatsRepo.saveStatistics(any())).thenAnswer((_) => gate.future);
+
+      final future1 = sessionService.completeGame();
+      final future2 = sessionService.completeGame();
+
+      gate.complete();
+      final results = await Future.wait([future1, future2]);
+
+      expect(results[0].coinsEarned, 100);
+      expect(results[1].coinsEarned, 100);
+      expect(results[0].achievementCoinsEarned, 100);
+      expect(progressionService.progress.coins, 400);
+      expect(statisticsService.statistics.puzzlesSolved, 1);
+      verify(() => mockProgressRepo.saveProgress(any())).called(2); // caso + bono logros
+      verify(() => mockStatsRepo.saveStatistics(any())).called(1);
+    });
+
+    test('recuperación tras reiniciar la app cuando completeGame() falló parcialmente (sin duplicar monedas, estrellas, stats ni logros)', () async {
+      final store = _PersistentTestRepos();
+
+      // Sesión 1: jugador resuelve el caso, pero falla al borrar partida activa tras guardar progreso/stats/logros
+      store.failClearGame = true;
+      final s1 = store.createSessionService(
+        initialProgress: PlayerProgress.empty(),
+        initialStats: PlayerStatistics.empty(),
+        initialAch: const {},
+      );
+      final board = BoardController.fromCase(demoCase001);
+      await s1.startNewGame(demoCase001);
+      s1.registerController(board);
+      s1.recordHintUsed();
+      await s1.saveProgressSnapshot();
+
+      await expectLater(s1.completeGame(), throwsException);
+      expect(store.storedProgress.coins, 325); // 200 + 75 caso + 50 logros
+      expect(store.storedStats.puzzlesSolved, 1);
+      expect(store.storedStats.totalHintsUsed, 1);
+      expect(store.storedActiveGame, isNotNull);
+      expect(
+        store.storedActiveGame!.sessionStatusName,
+        GameSessionStatus.solved.name,
+      );
+
+      // Simular REINICIO completo de la app cargando repositorios persistidos
+      store.failClearGame = false;
+      final restoredProgress = await store.loadProgress();
+      final restoredStats = await store.loadStatistics();
+      final restoredAch = await store.loadAchievements();
+      final restoredSave = await store.loadGame();
+      expect(restoredSave, isNotNull);
+
+      final s2 = store.createSessionService(
+        initialProgress: restoredProgress,
+        initialStats: restoredStats,
+        initialAch: restoredAch,
+      );
+      await s2.resumeGame(restoredSave!, demoCase001);
+      final recoveredResult = await s2.completeGame();
+
+      expect(recoveredResult.solved, isTrue);
+      expect(store.storedProgress.coins, 325);
+      expect(store.storedProgress.totalStars, 2);
+      expect(store.storedStats.puzzlesSolved, 1);
+      expect(store.storedStats.totalHintsUsed, 1);
+      expect(store.storedStats.totalStarsEarned, 2);
+      expect(store.storedActiveGame, isNull);
+    });
+
+    test('fallo al acreditar monedas de logros permite reintento sin duplicar y fallo en paso 2 recupera totalCoinsEarned tras reinicio', () async {
+      // A. Reintento en memoria si falla addCoins (paso 3b)
+      await sessionService.startNewGame(testCase);
+      var saveCount = 0;
+      when(() => mockProgressRepo.saveProgress(any())).thenAnswer((_) async {
+        saveCount++;
+        // 1ª llamada = completeCase; 2ª llamada = addCoins(100) falla; 3ª pasa
+        if (saveCount == 2) throw Exception('Bonus coins write failed');
+      });
+
+      await expectLater(sessionService.completeGame(), throwsException);
+      expect(progressionService.progress.coins, 300); // 200 + 100 caso
+      expect(achievementService.isUnlocked('first_case'), isTrue);
+
+      final retried = await sessionService.completeGame();
+      expect(retried.achievementCoinsEarned, 100);
+      expect(progressionService.progress.coins, 400);
+
+      // B. Fallo en paso 2 (recordResult) + reinicio preserva totalCoinsEarned sin duplicar monedas
+      final store = _PersistentTestRepos();
+      final s1 = store.createSessionService(
+        initialProgress: const PlayerProgress(
+          coins: 500, // perfil existente conserva sus 500 monedas
+          totalStars: 0,
+          completedCases: {},
+        ),
+        initialStats: PlayerStatistics.empty(),
+        initialAch: const {},
+      );
+      store.failStats = true;
+      await s1.startNewGame(demoCase001);
+      s1.registerController(BoardController.fromCase(demoCase001));
+      s1.recordHintUsed();
+      await s1.saveProgressSnapshot();
+
+      await expectLater(s1.completeGame(), throwsException);
+      expect(store.storedProgress.coins, 575);
+      expect(store.storedStats.puzzlesSolved, 0);
+
+      store.failStats = false;
+      final restoredSave = await store.loadGame();
+      final s2 = store.createSessionService(
+        initialProgress: await store.loadProgress(),
+        initialStats: await store.loadStatistics(),
+        initialAch: await store.loadAchievements(),
+      );
+      await s2.resumeGame(restoredSave!, demoCase001);
+      final recovered = await s2.completeGame();
+
+      expect(recovered.solved, isTrue);
+      expect(store.storedProgress.coins, 625); // 575 + 50 logros una única vez
+      expect(store.storedStats.puzzlesSolved, 1);
+      expect(store.storedStats.totalCoinsEarned, 75);
+    });
+  });
+
+  group('Ciclo de vida y cierre seguro del almacenamiento', () {
+    test('múltiples solicitudes concurrentes de pauseGame comparten la misma operación y no generan conflictos', () async {
+      final board = BoardController.fromCase(demoCase001);
+      await sessionService.startNewGame(demoCase001);
+      sessionService.registerController(board);
+
+      final gate = Completer<void>();
+      when(() => mockActiveGameRepo.saveGame(any())).thenAnswer((_) => gate.future);
+
+      final f1 = sessionService.pauseGame();
+      final f2 = sessionService.pauseGame();
+
+      gate.complete();
+      await Future.wait([f1, f2]);
+
+      verify(() => mockActiveGameRepo.saveGame(any())).called(1);
+      expect(sessionService.currentSession?.status, GameSessionStatus.paused);
+    });
+
+    test('pausa durante un autosave pendiente serializa ambas escrituras en orden', () async {
+      final board = BoardController.fromCase(demoCase001);
+      await sessionService.startNewGame(demoCase001);
+      sessionService.registerController(board);
+
+      final autosaveGate = Completer<void>();
+      var callCount = 0;
+      when(() => mockActiveGameRepo.saveGame(any())).thenAnswer((_) async {
+        callCount++;
+        if (callCount == 1) {
+          await autosaveGate.future;
+        }
+      });
+
+      final autosaveFuture = sessionService.saveProgressSnapshot();
+      await Future<void>.delayed(Duration.zero);
+      expect(callCount, 1);
+
+      final pauseFuture = sessionService.pauseGame();
+      await Future<void>.delayed(Duration.zero);
+      // pauseGame espera en cola a que termine la escritura de autosave en vuelo
+      expect(callCount, 1);
+
+      autosaveGate.complete();
+      await Future.wait([autosaveFuture, pauseFuture]);
+
+      expect(callCount, 2);
+      expect(sessionService.currentSession?.status, GameSessionStatus.paused);
+    });
+
+    test('transición inactive -> resumed mientras pauseGame está persistiendo conserva estado activo', () async {
+      final board = BoardController.fromCase(demoCase001);
+      await sessionService.startNewGame(demoCase001);
+      sessionService.registerController(board);
+
+      final gate = Completer<void>();
+      when(() => mockActiveGameRepo.saveGame(any())).thenAnswer((_) => gate.future);
+
+      // Llega AppLifecycleState.inactive
+      final pauseFuture = sessionService.pauseGame();
+      // Antes de concluir la escritura, vuelve AppLifecycleState.resumed
+      sessionService.resumeFromBackground();
+
+      gate.complete();
+      await pauseFuture;
+
+      expect(sessionService.currentSession?.status, GameSessionStatus.playing);
+      expect(sessionService.hasActiveSession, isTrue);
+    });
+
+    test('secuencia inactive -> paused -> resumed -> detached cierra drenando escrituras sin operar sobre almacenamiento cerrado', () async {
+      final board = BoardController.fromCase(demoCase001);
+      await sessionService.startNewGame(demoCase001);
+      sessionService.registerController(board);
+
+      var storageClosed = false;
+      var wroteAfterClose = false;
+      final inFlightSave = Completer<void>();
+      var saveCalls = 0;
+
+      when(() => mockActiveGameRepo.saveGame(any())).thenAnswer((_) async {
+        saveCalls++;
+        if (storageClosed) wroteAfterClose = true;
+        if (saveCalls == 1) await inFlightSave.future;
+      });
+      when(() => mockProgressRepo.saveProgress(any())).thenAnswer((_) async {
+        if (storageClosed) wroteAfterClose = true;
+      });
+
+      final bundle = LocalStorageBundle(
+        progressRepository: mockProgressRepo,
+        activeGameRepository: mockActiveGameRepo,
+        statisticsRepository: mockStatsRepo,
+        achievementRepository: mockAchRepo,
+        campaignCaseRepository: InMemoryCampaignCaseRepository(),
+        onClose: () async {
+          storageClosed = true;
+        },
+      );
+
+      // 1. inactive -> pause
+      final pause1 = sessionService.pauseGame();
+      inFlightSave.complete();
+      await pause1;
+      expect(sessionService.currentSession?.status, GameSessionStatus.paused);
+
+      // 2. resumed
+      sessionService.resumeFromBackground();
+      expect(sessionService.currentSession?.status, GameSessionStatus.playing);
+
+      // 3. Cola previa de monedas + autosave en vuelo al disparar detached
+      final pendingGate = Completer<void>();
+      when(() => mockProgressRepo.saveProgress(any())).thenAnswer((_) async {
+        await pendingGate.future;
+        if (storageClosed) wroteAfterClose = true;
+      });
+      unawaited(progressionService.addCoins(25).catchError((_) {}));
+      final snapshotFuture = sessionService.saveProgressSnapshot();
+
+      final closeFuture = closeStorageAfterFlush(
+        storage: bundle,
+        gameSessionService: sessionService,
+        progressionService: progressionService,
+      );
+
+      // Mientras haya escritura pendiente, storage NO debe cerrarse
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(storageClosed, isFalse);
+
+      // Al completar la escritura ya encolada, el drenado termina y cierra el almacenamiento
+      pendingGate.complete();
+      await snapshotFuture;
+      final closed = await closeFuture;
+
+      expect(closed, isTrue);
+      expect(storageClosed, isTrue);
+      expect(wroteAfterClose, isFalse);
+
+      // Ninguna operación nueva tras el cierre escribe en el almacenamiento cerrado
+      await sessionService.saveProgressSnapshot();
+      await sessionService.pauseGame();
+      await expectLater(progressionService.addCoins(10), throwsStateError);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(wroteAfterClose, isFalse);
+    });
+  });
+}
+
+class _PersistentTestRepos implements ProgressRepository, ActiveGameRepository, StatisticsRepository, AchievementRepository {
+  PlayerProgress storedProgress = PlayerProgress.empty();
+  PlayerStatistics storedStats = PlayerStatistics.empty();
+  Map<String, AchievementProgress> storedAch = {};
+  ActiveGameState? storedActiveGame;
+  bool failClearGame = false;
+  bool failStats = false;
+
+  GameSessionService createSessionService({
+    required PlayerProgress initialProgress,
+    required PlayerStatistics initialStats,
+    required Map<String, AchievementProgress> initialAch,
+  }) {
+    return GameSessionService(
+      progressionService: ProgressionService(this, initialProgress: initialProgress),
+      saveGameService: SaveGameService(this),
+      statisticsService: StatisticsService(this, initialStatistics: initialStats),
+      achievementService: AchievementService(this, initialProgress: initialAch),
+    );
+  }
+
+  @override
+  Future<PlayerProgress> loadProgress() async => storedProgress;
+
+  @override
+  Future<void> saveProgress(PlayerProgress progress) async => storedProgress = progress;
+
+  @override
+  Future<void> clearProgress() async => storedProgress = PlayerProgress.empty();
+
+  @override
+  Future<ActiveGameState?> loadGame() async => storedActiveGame;
+
+  @override
+  Future<void> saveGame(ActiveGameState state) async => storedActiveGame = state;
+
+  @override
+  Future<void> clearGame() async {
+    if (failClearGame) throw Exception('Simulated clearGame failure');
+    storedActiveGame = null;
+  }
+
+  @override
+  Future<PlayerStatistics> loadStatistics() async => storedStats;
+
+  @override
+  Future<void> saveStatistics(PlayerStatistics statistics) async {
+    if (failStats) throw Exception('Simulated stats failure');
+    storedStats = statistics;
+  }
+
+  @override
+  Future<void> clearStatistics() async => storedStats = PlayerStatistics.empty();
+
+  @override
+  Future<Map<String, AchievementProgress>> loadAchievements() async => Map.of(storedAch);
+
+  @override
+  Future<void> saveAchievement(AchievementProgress progress) async {
+    storedAch[progress.achievementId] = progress;
+  }
+
+  @override
+  Future<void> saveAll(List<AchievementProgress> progresses) async {
+    for (final p in progresses) {
+      storedAch[p.achievementId] = p;
+    }
+  }
+
+  @override
+  Future<void> clearAchievements() async => storedAch.clear();
 }

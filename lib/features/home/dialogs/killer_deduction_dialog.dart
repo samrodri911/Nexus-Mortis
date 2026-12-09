@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/results/models/game_result.dart';
@@ -102,35 +103,46 @@ class _KillerDeductionDialogState extends State<KillerDeductionDialog> {
               ),
               const SizedBox(height: 14),
 
-              if (_errorMessage != null) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  decoration: BoxDecoration(
-                    color: NexusColors.waxDark,
-                    borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
-                    border: Border.all(color: NexusColors.waxBright),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        color: NexusColors.waxBright,
-                        size: 19,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: NexusTokens.bodySecondary.copyWith(
-                            color: NexusColors.textIvory,
+              AnimatedSize(
+                duration: effectiveDuration(context, NexusTokens.animFast),
+                curve: Curves.easeOutCubic,
+                child: _errorMessage != null
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NexusColors.waxDark,
+                            borderRadius: BorderRadius.circular(
+                              NexusTokens.radiusSm,
+                            ),
+                            border: Border.all(color: NexusColors.waxBright),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: NexusColors.waxBright,
+                                size: 19,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _errorMessage!,
+                                  style: NexusTokens.bodySecondary.copyWith(
+                                    color: NexusColors.textIvory,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
 
               Flexible(
                 child: ListView.separated(
@@ -231,13 +243,14 @@ class _KillerDeductionDialogState extends State<KillerDeductionDialog> {
                                   'Acusación incorrecta. Recuerda: el culpable estaba a solas en la misma habitación que la víctima.';
                             });
                           }
-                        } catch (e) {
+                        } catch (e, st) {
+                          debugPrint('[KillerDeductionDialog.onAccuse] $e\n$st');
                           if (!context.mounted) return;
                           NexusAudioService.instance.playSfx(NexusSfx.error);
                           setState(() {
                             _isProcessing = false;
                             _errorMessage =
-                                'Ocurrió un error al procesar la acusación: $e';
+                                'No se pudo procesar la acusación. Inténtalo nuevamente.';
                           });
                         }
                       },

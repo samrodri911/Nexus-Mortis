@@ -28,6 +28,7 @@ class CaseSelectionPage extends StatefulWidget {
     required this.economyService,
     required this.proceduralCaseService,
     required this.sessionService,
+    this.isEphemeralSession = false,
   });
 
   final ProgressionService progressionService;
@@ -35,6 +36,7 @@ class CaseSelectionPage extends StatefulWidget {
   final HintEconomyService economyService;
   final ProceduralCaseService proceduralCaseService;
   final GameSessionService sessionService;
+  final bool isEphemeralSession;
 
   @override
   State<CaseSelectionPage> createState() => _CaseSelectionPageState();
@@ -248,8 +250,6 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
                 valueListenable: widget.progressionService.progressNotifier,
                 builder: (context, progress, _) => _BureauHeader(
                   progress: progress,
-                  onOpenTutorial: _openTutorial,
-                  onOpenStatistics: _openStatistics,
                   onOpenSettings: _openSettings,
                 ),
               ),
@@ -309,6 +309,7 @@ class _CaseSelectionPageState extends State<CaseSelectionPage> {
                               onOpenStatistics: _openStatistics,
                               onOpenTutorial: _openTutorial,
                               onOpenSettings: _openSettings,
+                              isEphemeralSession: widget.isEphemeralSession,
                             );
                           },
                         );
@@ -391,14 +392,10 @@ class _ArchiveStateMessage extends StatelessWidget {
 class _BureauHeader extends StatelessWidget {
   const _BureauHeader({
     required this.progress,
-    required this.onOpenTutorial,
-    required this.onOpenStatistics,
     required this.onOpenSettings,
   });
 
   final PlayerProgress progress;
-  final VoidCallback onOpenTutorial;
-  final VoidCallback onOpenStatistics;
   final VoidCallback onOpenSettings;
 
   @override
@@ -453,7 +450,8 @@ class _BureauHeader extends StatelessWidget {
           const SizedBox(width: 4),
           IconButton(
             visualDensity: VisualDensity.compact,
-            tooltip: 'ajustes',
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            tooltip: 'Ajustes',
             onPressed: onOpenSettings,
             icon: const Icon(
               Icons.tune_rounded,
@@ -517,6 +515,7 @@ class _ArchiveBody extends StatelessWidget {
     required this.onOpenStatistics,
     required this.onOpenTutorial,
     required this.onOpenSettings,
+    this.isEphemeralSession = false,
   });
 
   final List<CaseData> cases;
@@ -528,6 +527,7 @@ class _ArchiveBody extends StatelessWidget {
   final VoidCallback onOpenStatistics;
   final VoidCallback onOpenTutorial;
   final VoidCallback onOpenSettings;
+  final bool isEphemeralSession;
 
   bool get _hasPausedSession =>
       session?.status == GameSessionStatus.paused ||
@@ -544,10 +544,43 @@ class _ArchiveBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final solvedCount = progress.completedCases.length;
     final headerItems = <Widget>[
+      if (isEphemeralSession) ...[
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: NexusColors.amberLantern.withAlpha(24),
+            borderRadius: BorderRadius.circular(NexusTokens.radiusMd),
+            border: Border.all(
+              color: NexusColors.amberLantern.withAlpha(140),
+            ),
+          ),
+          child: const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: NexusColors.amberLantern,
+                size: 18,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Sesión temporal sin almacenamiento local: el progreso no se guardará y desaparecerá al cerrar o recargar la página.',
+                  style: TextStyle(
+                    color: NexusColors.textParchment,
+                    fontSize: 11.5,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
       _HeroDetectiveDeskBanner(
         rankTitle: _detectiveRank(solvedCount),
-        solvedCount: solvedCount,
-        totalCases: cases.length,
         onOpenTutorial: onOpenTutorial,
         onOpenStatistics: onOpenStatistics,
         onOpenSettings: onOpenSettings,
@@ -621,16 +654,12 @@ class _ArchiveBody extends StatelessWidget {
 class _HeroDetectiveDeskBanner extends StatelessWidget {
   const _HeroDetectiveDeskBanner({
     required this.rankTitle,
-    required this.solvedCount,
-    required this.totalCases,
     required this.onOpenTutorial,
     required this.onOpenStatistics,
     required this.onOpenSettings,
   });
 
   final String rankTitle;
-  final int solvedCount;
-  final int totalCases;
   final VoidCallback onOpenTutorial;
   final VoidCallback onOpenStatistics;
   final VoidCallback onOpenSettings;
@@ -777,31 +806,34 @@ class _QuickBureauAction extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-          decoration: BoxDecoration(
-            color: NexusColors.deskCedar.withAlpha(175),
-            borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
-            border: Border.all(color: NexusColors.deskBorder),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 15, color: NexusColors.brassPrimary),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  style: NexusTokens.bodySecondary.copyWith(
-                    color: NexusColors.textIvory,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 11,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            decoration: BoxDecoration(
+              color: NexusColors.deskCedar.withAlpha(175),
+              borderRadius: BorderRadius.circular(NexusTokens.radiusSm),
+              border: Border.all(color: NexusColors.deskBorder),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 15, color: NexusColors.brassPrimary),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: NexusTokens.bodySecondary.copyWith(
+                      color: NexusColors.textIvory,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -855,6 +887,7 @@ class _PausedDossierBanner extends StatelessWidget {
             style: ElevatedButton.styleFrom(
               backgroundColor: NexusColors.brassPrimary,
               foregroundColor: NexusColors.inkCharcoal,
+              minimumSize: const Size(44, 44),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             ),
             child: const Text('CONTINUAR'),

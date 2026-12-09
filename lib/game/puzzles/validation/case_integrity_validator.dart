@@ -419,6 +419,6 @@ class CaseIntegrityValidator {
       }
     }
 
-    return CaseValidationResult.valid();
+    return CaseValidationResult.valid(simulationResult: simResult);
   }
 }

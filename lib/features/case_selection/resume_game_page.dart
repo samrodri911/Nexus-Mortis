@@ -132,9 +132,17 @@ class _ResumeGamePageState extends State<ResumeGamePage> {
 
   String _formatTimeAgo(DateTime savedAt) {
     final diff = DateTime.now().difference(savedAt);
-    if (diff.inDays > 0) return 'Hace ${diff.inDays} días';
-    if (diff.inHours > 0) return 'Hace ${diff.inHours} horas';
-    if (diff.inMinutes > 0) return 'Hace ${diff.inMinutes} minutos';
+    if (diff.inDays > 0) {
+      return diff.inDays == 1 ? 'Hace 1 día' : 'Hace ${diff.inDays} días';
+    }
+    if (diff.inHours > 0) {
+      return diff.inHours == 1 ? 'Hace 1 hora' : 'Hace ${diff.inHours} horas';
+    }
+    if (diff.inMinutes > 0) {
+      return diff.inMinutes == 1
+          ? 'Hace 1 minuto'
+          : 'Hace ${diff.inMinutes} minutos';
+    }
     return 'Hace unos instantes';
   }
 

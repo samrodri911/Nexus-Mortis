@@ -13,6 +13,7 @@ import 'package:nexus_mortis/data/repositories/progress_repository.dart';
 import 'package:nexus_mortis/data/repositories/statistics_repository.dart';
 import 'package:nexus_mortis/features/case_selection/case_selection_page.dart';
 import 'package:nexus_mortis/features/home/clue_panel.dart';
+import 'package:nexus_mortis/features/home/dialogs/killer_deduction_dialog.dart';
 import 'package:nexus_mortis/features/home/home_page.dart';
 import 'package:nexus_mortis/features/settings/settings_page.dart';
 import 'package:nexus_mortis/features/statistics/statistics_page.dart';
@@ -30,6 +31,7 @@ import 'package:nexus_mortis/game/hints/services/hint_economy_service.dart';
 import 'package:nexus_mortis/game/hints/services/hint_service.dart';
 import 'package:nexus_mortis/game/nexus_game.dart';
 import 'package:nexus_mortis/game/progression/models/player_progress.dart';
+import 'package:nexus_mortis/game/progression/models/reward_data.dart';
 import 'package:nexus_mortis/game/progression/progression_service.dart';
 import 'package:nexus_mortis/game/puzzles/models/case_data.dart';
 import 'package:nexus_mortis/game/puzzles/services/case_campaign_service.dart';
@@ -600,6 +602,301 @@ void main() {
         nexusGame.mouseCursor = SystemMouseCursors.click;
         nexusGame.onDetach();
         expect(nexusGame.mouseCursor, SystemMouseCursors.basic);
+      },
+    );
+  });
+
+  group('Iteración 3 — Áreas táctiles, exclusión mutua y estabilidad en 360x640', () {
+    testWidgets(
+      'HomePage en 360x640 con SafeArea y guía activa no produce overflow al alternar HintPanel y CluePanel y mantiene ConfirmationPanel estable',
+      (tester) async {
+        await NexusSettingsService.instance.update(const NexusSettings());
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.padding = const FakeViewPadding(top: 24);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          tester.view.resetPadding();
+        });
+
+        final services = await _createTestServices();
+        final c1 = await services.proceduralCaseService.getNextCase();
+        await services.sessionService.startNewGame(c1);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NexusTheme.build(),
+            home: HomePage(
+              sessionService: services.sessionService,
+              economyService: services.economyService,
+              proceduralCaseService: services.proceduralCaseService,
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(tester.takeException(), isNull);
+
+        // Altura inicial de ConfirmationPanel sin sospechoso == 54.0
+        final confFinder = find.text('Sin sospechoso activo');
+        expect(confFinder, findsOneWidget);
+
+        // Abrir HintPanel -> CluePanel cerrado
+        await tester.tap(find.text('AYUDAS'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Toca para ocultar'), findsOneWidget);
+
+        // Abrir CluePanel -> HintPanel se colapsa por exclusión mutua (0 overflow)
+        await tester.tap(find.text('PISTAS'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Toca para ocultar'), findsNothing);
+
+        // Botón "Ver Caso" independiente no colapsa el panel de pistas
+        if (find.text('Ver Caso').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Ver Caso'));
+          await tester.pumpAndSettle();
+          expect(find.text('Ocultar Caso'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+
+        // Volver a abrir HintPanel colapsa CluePanel
+        await tester.tap(find.text('AYUDAS'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Toca para ocultar'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'salir con "Guardar y salir" desde un nivel completado no lanza setState during build en GameWidget',
+      (tester) async {
+        final services = await _createTestServices();
+        final c1 = await services.proceduralCaseService.getNextCase();
+        await services.progressionService.completeCase(
+          c1.id,
+          const RewardData(coins: 100, stars: 3),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NexusTheme.build(),
+            home: CaseSelectionPage(
+              progressionService: services.progressionService,
+              saveGameService: services.saveGameService,
+              economyService: services.economyService,
+              proceduralCaseService: services.proceduralCaseService,
+              sessionService: services.sessionService,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Entrar al caso completado
+        await tester.tap(find.text(c1.title));
+        await tester.pumpAndSettle();
+        expect(find.byType(HomePage), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Pulsar botón salir y luego "Guardar y salir"
+        await tester.tap(find.byTooltip('Pausar y salir'));
+        await tester.pumpAndSettle();
+        expect(find.text('Guardar y salir'), findsOneWidget);
+
+        await tester.tap(find.text('Guardar y salir'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(CaseSelectionPage), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'KillerDeductionDialog oculta excepciones técnicas y muestra mensaje amigable',
+      (tester) async {
+        final services = await _createTestServices();
+        final c1 = await services.proceduralCaseService.getNextCase();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NexusTheme.build(),
+            home: Scaffold(
+              body: KillerDeductionDialog(
+                caseData: c1,
+                onAccuse: (_) async =>
+                    throw StateError('Detalle técnico confidencial'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final suspect = c1.suspects.firstWhere((s) => s.id != c1.victimId);
+        await tester.tap(find.text(suspect.name).first);
+        await tester.pumpAndSettle();
+
+        final accuseBtn = find.text('ACUSAR AL SOSPECHOSO');
+        await tester.ensureVisible(accuseBtn);
+        await tester.tap(accuseBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('No se pudo procesar la acusación. Inténtalo nuevamente.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Detalle técnico confidencial'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Resolver bloquea doble pulsación simultánea evitando diálogos duplicados',
+      (tester) async {
+        final services = await _createTestServices();
+        final c1 = await services.proceduralCaseService.getNextCase();
+        await services.sessionService.startNewGame(c1);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NexusTheme.build(),
+            home: HomePage(
+              sessionService: services.sessionService,
+              economyService: services.economyService,
+              proceduralCaseService: services.proceduralCaseService,
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // Confirmar la solución completa en el controlador real del GameWidget
+        final gameWidget =
+            tester.widget<GameWidget<NexusGame>>(find.byType(GameWidget<NexusGame>));
+        final ctrl = gameWidget.game!.boardController;
+        for (final s in c1.suspects) {
+          final pos = c1.solution.suspectPositions[s.id]!;
+          ctrl.selectSuspect(s);
+          ctrl.toggleMark(pos.row, pos.col);
+          ctrl.confirmSelectedSuspect();
+        }
+        await tester.pump();
+
+        final resolverFinder = find.text('Resolver');
+        await tester.tap(resolverFinder);
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.tap(resolverFinder, warnIfMissed: false);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(KillerDeductionDialog), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'Iteración 5 — 10 partidas consecutivas ejecutan onRemove() en Flame sin fugas ni doble dispose',
+      (tester) async {
+        final services = await _createTestServices();
+        final c1 = await services.proceduralCaseService.getNextCase();
+
+        for (var i = 0; i < 10; i++) {
+          final game = NexusGame(caseData: c1, preloadAssets: false);
+          game.boardController.onCandidateRequiresSuspect = () {};
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: NexusTheme.build(),
+              home: Scaffold(
+                body: SizedBox(
+                  width: 420,
+                  height: 420,
+                  child: GameWidget<NexusGame>(game: game),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+
+          final board = game.boardComponent;
+          expect(board, isNotNull);
+          final cells = board!.children.whereType<CellComponent>().toList();
+          expect(cells, isNotEmpty);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+
+          expect(board.isRemoved, isTrue);
+          expect(cells.every((c) => c.isRemoved), isTrue);
+          expect(game.boardComponent, isNull);
+          expect(game.boardController.onCandidateRequiresSuspect, isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'Iteración 5 — CellComponent evita re-grabar ui.Picture al alternar sospechosos ausentes',
+      (tester) async {
+        final cellData = CellData(row: 0, col: 0, type: CellType.free)
+          ..candidateSuspectIds.add('s1');
+        var activeId = 's2';
+        final comp = CellComponent(
+          cellData: cellData,
+          onTapped: (_, _) {},
+          getActiveSuspectId: () => activeId,
+          allSuspects: const [
+            SuspectData(id: 's1', name: 'Ana'),
+            SuspectData(id: 's2', name: 'Carlos'),
+            SuspectData(id: 's3', name: 'Lucía'),
+          ],
+          victimId: 'victim',
+          reducedMotion: true,
+          position: Vector2.zero(),
+          size: Vector2(64, 64),
+        );
+
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        comp.render(canvas); // s2 (ausente) -> graba 1 vez
+        final countInitial = comp.debugCacheBuildCount;
+        expect(countInitial, 1);
+
+        activeId = 's3'; // también ausente -> NO debe re-grabar
+        comp.render(canvas);
+        expect(comp.debugCacheBuildCount, countInitial);
+
+        activeId = 's1'; // presente en la celda -> SÍ debe re-grabar
+        comp.render(canvas);
+        expect(comp.debugCacheBuildCount, countInitial + 1);
+        recorder.endRecording().dispose();
+      },
+    );
+
+    testWidgets(
+      'Iteración 5 — CaseSelectionPage en modo sesión temporal muestra aviso visible',
+      (tester) async {
+        final services = await _createTestServices();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NexusTheme.build(),
+            home: CaseSelectionPage(
+              progressionService: services.progressionService,
+              saveGameService: services.saveGameService,
+              economyService: services.economyService,
+              proceduralCaseService: services.proceduralCaseService,
+              sessionService: services.sessionService,
+              isEphemeralSession: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Sesión temporal sin almacenamiento local'),
+          findsOneWidget,
+        );
       },
     );
   });

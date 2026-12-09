@@ -151,10 +151,21 @@ class BoardController {
   /// Callback invocado cuando el jugador intenta marcar un candidato sin sospechoso seleccionado.
   VoidCallback? onCandidateRequiresSuspect;
 
+  bool _isDisposed = false;
+
   /// Versión de estado. Cada mutación incrementa este valor.
   /// Los widgets de Flutter pueden usar [ValueListenableBuilder] para
   /// reconstruirse automáticamente cuando el tablero cambia.
   final ValueNotifier<int> version = ValueNotifier(0);
+
+  /// Libera los recursos asociados al controlador al cerrar la partida.
+  void dispose() {
+    if (_isDisposed) return;
+    _isDisposed = true;
+    onMistakeOccurred = null;
+    onCandidateRequiresSuspect = null;
+    version.dispose();
+  }
 
   /// Fuente de verdad de las confirmaciones activas (ID sospechoso → posición).
   /// Las celdas derivan su [CellData.confirmedSuspectId] de este mapa.
@@ -376,12 +387,6 @@ class BoardController {
     return false;
   }
 
-  Set<String> getCandidates(int row, int col) =>
-      cells[row][col].candidateSuspectIds;
-
-  bool hasCandidate(int row, int col, String suspectId) =>
-      cells[row][col].candidateSuspectIds.contains(suspectId);
-
   // ─── Confirmation System ──────────────────────────────────────────────────
 
   /// Devuelve todas las posiciones candidatas de un sospechoso en la grilla.
@@ -568,24 +573,32 @@ class BoardController {
     }
 
     final eliminatedCells = <CellPosition>{};
+    final autoEliminatedCells = <CellPosition, Set<String>>{};
 
     for (int r = 0; r < cells.length; r++) {
       for (int c = 0; c < cells[r].length; c++) {
         final cell = cells[r][c];
+        final pos = CellPosition(r, c);
 
         // 1. Las confirmaciones tienen prioridad como posición única.
         if (cell.confirmedSuspectId != null) {
-          assignmentsMap[cell.confirmedSuspectId!]?.add(CellPosition(r, c));
+          assignmentsMap[cell.confirmedSuspectId!]?.add(pos);
         } else if (!onlyConfirmed) {
           // 2. Recolectar candidatos normales únicamente si no se restringe a confirmados.
           for (final suspectId in cell.candidateSuspectIds) {
-            assignmentsMap[suspectId]?.add(CellPosition(r, c));
+            assignmentsMap[suspectId]?.add(pos);
           }
         }
 
         // 3. Recolectar celdas eliminadas globalmente (X manual).
         if (cell.annotation == CellAnnotation.eliminated) {
-          eliminatedCells.add(CellPosition(r, c));
+          eliminatedCells.add(pos);
+        }
+
+        // 4. Conservar trazabilidad exacta de Auto-X por sospechoso origen.
+        if (cell.autoEliminationSources.isNotEmpty) {
+          autoEliminatedCells[pos] =
+              Set<String>.unmodifiable(cell.autoEliminationSources);
         }
       }
     }
@@ -597,12 +610,15 @@ class BoardController {
     return PlayerBoardState(
       assignments: assignments,
       eliminatedCells: eliminatedCells,
+      confirmedPositions: Map<String, CellPosition>.unmodifiable(_confirmedAssignments),
+      autoEliminatedCells:
+          Map<CellPosition, Set<String>>.unmodifiable(autoEliminatedCells),
     );
   }
 
   /// Extrae un snapshot completo del estado lógico interno de la grilla,
-  /// incluyendo candidatos, confirmaciones, y auto eliminaciones,
-  /// para ser persistido en Isar por el SaveGameService.
+  /// incluyendo candidatos, confirmaciones y auto eliminaciones,
+  /// para ser persistido por el SaveGameService.
   ActiveGameState exportGameState(String caseId) {
     final snapshots = <CellSnapshot>[];
     for (int r = 0; r < cells.length; r++) {

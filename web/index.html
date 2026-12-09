@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="es">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,29 +18,170 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Nexus Mortis — Juego offline de deducción espacial y casos de misterio detectivesco.">
+  <meta name="theme-color" content="#16110E">
 
-  <!-- iOS meta tags & icons -->
+  <!-- Open Graph / Compartir enlace -->
+  <meta property="og:title" content="Nexus Mortis — Deducción Espacial">
+  <meta property="og:description" content="Resuelve crímenes mediante lógica espacial, planos interactivos y testimonios en una mesa de detective.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="icons/Icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Nexus Mortis — Deducción Espacial">
+  <meta name="twitter:description" content="Resuelve crímenes mediante lógica espacial, planos interactivos y testimonios en una mesa de detective.">
+  <meta name="twitter:image" content="icons/Icon-512.png">
+
+  <!-- iOS / PWA meta tags & icons -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="nexus_mortis">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Nexus Mortis">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" href="favicon.png">
 
-  <title>nexus_mortis</title>
+  <title>Nexus Mortis — Deducción Espacial</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #16110E;
+      color: #F2E8D5;
+      font-family: Georgia, "Times New Roman", serif;
+      overflow: hidden;
+    }
+
+    #nexus-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 42%, #2B1F19 0%, #16110E 72%);
+      padding: 24px;
+      text-align: center;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+
+    #nexus-loader.loaded {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .nexus-seal {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #B83232 0%, #9B2323 68%, #6D1414 100%);
+      border: 2.5px solid #CFA75B;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), inset 0 1px 4px rgba(255, 226, 175, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 20px;
+      animation: nexus-pulse 1.8s ease-in-out infinite;
+    }
+
+    .nexus-seal svg {
+      width: 34px;
+      height: 34px;
+      stroke: #F2D79A;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .nexus-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 3.5px;
+      color: #CFA75B;
+      text-transform: uppercase;
+    }
+
+    .nexus-rule {
+      width: 96px;
+      height: 1px;
+      margin: 12px auto;
+      background: linear-gradient(90deg, transparent, #8F6D36, transparent);
+    }
+
+    .nexus-subtitle {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      letter-spacing: 0.4px;
+      color: #C7B9A5;
+    }
+
+    @keyframes nexus-pulse {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 0 0 rgba(207, 167, 91, 0.22);
+      }
+      50% {
+        transform: scale(1.03);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 0 10px rgba(207, 167, 91, 0);
+      }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="nexus-loader" aria-label="Cargando Nexus Mortis">
+    <div class="nexus-seal" aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="6.5"></circle>
+        <line x1="15.8" y1="15.8" x2="20.5" y2="20.5"></line>
+      </svg>
+    </div>
+    <h1 class="nexus-title">NEXUS MORTIS</h1>
+    <div class="nexus-rule"></div>
+    <p class="nexus-subtitle">Abriendo archivo de investigación...</p>
+    <div id="nexus-loader-fallback" style="display:none;margin-top:18px;max-width:320px;">
+      <p class="nexus-subtitle" style="color:#E0AF68;margin-bottom:10px;">
+        La carga está tardando más de lo esperado. Verifica que JavaScript/WebGL estén habilitados o recarga la página.
+      </p>
+      <button type="button" onclick="window.location.reload()" style="background:#9B2323;color:#F2E8D5;border:1px solid #CFA75B;border-radius:6px;padding:8px 14px;cursor:pointer;font-size:12px;letter-spacing:0.6px;">
+        Recargar
+      </button>
+    </div>
+  </div>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <script>
+    (function () {
+      var loaded = false;
+      var timerId = window.setTimeout(function () {
+        if (loaded) return;
+        var fb = document.getElementById('nexus-loader-fallback');
+        if (fb) fb.style.display = 'block';
+      }, 15000);
+
+      window.addEventListener('flutter-first-frame', function () {
+        loaded = true;
+        window.clearTimeout(timerId);
+        var loader = document.getElementById('nexus-loader');
+        if (loader) {
+          loader.classList.add('loaded');
+          window.setTimeout(function () {
+            if (loader.parentNode) {
+              loader.parentNode.removeChild(loader);
+            }
+          }, 420);
+        }
+      });
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

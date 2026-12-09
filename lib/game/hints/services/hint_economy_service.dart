@@ -23,40 +23,57 @@ class HintEconomyService {
   final HintCost costs;
   VoidCallback? onHintPurchased;
   ValueChanged<String>? onHintMessagePurchased;
+  bool _isBuying = false;
 
   /// Intenta comprar una pista.
-  /// Si no hay fondos suficientes, retorna null.
-  /// Si la pista es accionable, descuenta las monedas, invoca [onHintPurchased] y retorna la pista generada.
-  /// Si el tablero ya no tiene nada accionable por deducir, no cobra monedas.
+  /// Si no hay fondos suficientes, ocurre un error en generación o ya hay una
+  /// compra en curso, retorna null sin descontar monedas.
+  /// Si la pista no es accionable (`isActionable == false`), tampoco cobra monedas.
   HintResult? buyHint(
     HintType type,
     CaseData caseData,
     PlayerBoardState state,
-    ValidationService validationService,
-  ) {
+    ValidationService validationService, {
+    List<String> previousHints = const [],
+    Set<String> reviewedClueIds = const {},
+  }) {
+    if (_isBuying) {
+      return null;
+    }
+
     final cost = _getCost(type);
     if (progressionService.progress.coins < cost) {
       return null;
     }
 
-    final hint = hintService.generateHint(
-      type,
-      caseData,
-      state,
-      validationService,
-    );
+    _isBuying = true;
+    try {
+      final hint = hintService.generateHint(
+        type,
+        caseData,
+        state,
+        validationService,
+        previousHints: previousHints,
+        reviewedClueIds: reviewedClueIds,
+      );
 
-    if (!hint.isActionable) {
-      return hint;
+      if (!hint.isActionable) {
+        return hint;
+      }
+
+      if (progressionService.spendCoins(cost)) {
+        onHintPurchased?.call();
+        onHintMessagePurchased?.call(hint.message);
+        return hint;
+      }
+
+      return null;
+    } catch (e, st) {
+      debugPrint('[HintEconomyService.buyHint] Error generando ayuda: $e\n$st');
+      return null;
+    } finally {
+      _isBuying = false;
     }
-
-    if (progressionService.spendCoins(cost)) {
-      onHintPurchased?.call();
-      onHintMessagePurchased?.call(hint.message);
-      return hint;
-    }
-
-    return null;
   }
 
   int _getCost(HintType type) {

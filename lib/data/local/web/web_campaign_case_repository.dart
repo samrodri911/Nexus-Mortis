@@ -17,13 +17,30 @@ class WebCampaignCaseRepository implements CampaignCaseRepository {
       final db = _db.requireOpen('getAllCases');
       final txn = db.transaction(WebStorageDatabase.campaignCasesStore, idbModeReadOnly);
       final store = txn.objectStore(WebStorageDatabase.campaignCasesStore);
-      final rawList = await store.getAll();
+      final keys = await store.getAllKeys();
+      final records = <CampaignCaseRecord>[];
+      final corruptKeys = <Object>[];
+
+      for (final key in keys) {
+        final raw = await store.getObject(key);
+        if (raw == null) continue;
+        try {
+          final map = WebStorageDatabase.normalizeMap(raw);
+          records.add(CampaignCaseRecord.fromJson(map));
+        } catch (e, st) {
+          debugPrint(
+            '[WebCampaignCaseRepository.getAllCases] Registro corrupto ($key) descartado: $e\n$st',
+          );
+          corruptKeys.add(key);
+        }
+      }
       await txn.completed;
 
-      final records = rawList
-          .map((item) => CampaignCaseRecord.fromJson(WebStorageDatabase.normalizeMap(item)))
-          .toList()
-        ..sort((a, b) => a.caseIndex.compareTo(b.caseIndex));
+      for (final corruptKey in corruptKeys) {
+        await _deleteCorruptKeySafely(corruptKey);
+      }
+
+      records.sort((a, b) => a.caseIndex.compareTo(b.caseIndex));
       return records;
     } on StorageException {
       rethrow;
@@ -63,14 +80,43 @@ class WebCampaignCaseRepository implements CampaignCaseRepository {
 
   @override
   Future<CampaignCaseRecord?> getCaseById(String caseId) async {
-    final map = await _db.readMap(
-      WebStorageDatabase.campaignCasesStore,
-      caseId,
-      operation: 'getCaseById',
-      errorMessage: 'No se pudo leer el expediente solicitado en el navegador.',
-    );
-    if (map == null) return null;
-    return CampaignCaseRecord.fromJson(map);
+    try {
+      final map = await _db.readMap(
+        WebStorageDatabase.campaignCasesStore,
+        caseId,
+        operation: 'getCaseById',
+        errorMessage: 'No se pudo leer el expediente solicitado en el navegador.',
+      );
+      if (map == null) return null;
+      return CampaignCaseRecord.fromJson(map);
+    } on StorageCorruptDataException catch (e, st) {
+      debugPrint(
+        '[WebCampaignCaseRepository.getCaseById] Expediente corrupto ($caseId) eliminado: $e\n$st',
+      );
+      await _deleteCorruptKeySafely(caseId);
+      return null;
+    } on StorageException {
+      rethrow;
+    } catch (e, st) {
+      debugPrint(
+        '[WebCampaignCaseRepository.getCaseById] Datos corruptos ($caseId) eliminados: $e\n$st',
+      );
+      await _deleteCorruptKeySafely(caseId);
+      return null;
+    }
+  }
+
+  Future<void> _deleteCorruptKeySafely(Object key) async {
+    try {
+      final db = _db.requireOpen('deleteCorruptCampaignCase');
+      final txn = db.transaction(WebStorageDatabase.campaignCasesStore, idbModeReadWrite);
+      await txn.objectStore(WebStorageDatabase.campaignCasesStore).delete(key);
+      await txn.completed;
+    } catch (e, st) {
+      debugPrint(
+        '[WebCampaignCaseRepository] Error eliminando clave corrupta ($key): $e\n$st',
+      );
+    }
   }
 
   @override

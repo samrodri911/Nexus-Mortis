@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nexus_mortis/core/services/nexus_audio_service.dart';
 import 'package:nexus_mortis/core/theme/nexus_colors.dart';
 import 'package:nexus_mortis/core/theme/nexus_tokens.dart';
+import 'package:nexus_mortis/core/utils/motion_utils.dart';
 import 'package:nexus_mortis/core/widgets/archival_widgets.dart';
 import 'package:nexus_mortis/game/board/controllers/board_controller.dart';
 import 'package:nexus_mortis/game/clues/models/suspect_data.dart';
@@ -120,12 +121,16 @@ class _SuspectDossierTab extends StatelessWidget {
         ? Color.lerp(NexusColors.deskCedar, profile.accentColor, 0.25)!
         : NexusColors.deskMahogany.withAlpha(210);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: NexusTokens.animFast,
-        curve: NexusTokens.curveSnap,
-        padding: const EdgeInsets.fromLTRB(6, 5, 11, 5),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: AnimatedContainer(
+          duration: effectiveDuration(context, NexusTokens.animFast),
+          curve: NexusTokens.curveSnap,
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.fromLTRB(6, 5, 11, 5),
         decoration: BoxDecoration(
           color: bgColor,
           borderRadius: BorderRadius.circular(24),
@@ -188,6 +193,7 @@ class _SuspectDossierTab extends StatelessWidget {
               ],
             ),
           ],
+        ),
         ),
       ),
     );

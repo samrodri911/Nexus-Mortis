@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:nexus_mortis/game/puzzles/data/demo_case_001.dart';
 import 'package:nexus_mortis/game/puzzles/data/demo_case_002.dart';
 import 'package:nexus_mortis/game/puzzles/data/demo_case_003.dart';
@@ -20,49 +22,49 @@ void main() {
   ];
 
   for (final c in cases) {
-    print('\n========================================');
-    print('AUDITANDO CASO: ${c.id} - ${c.title}');
-    print('========================================');
+    stdout.writeln('\n========================================');
+    stdout.writeln('AUDITANDO CASO: ${c.id} - ${c.title}');
+    stdout.writeln('========================================');
 
-    print('Validando integridad...');
+    stdout.writeln('Validando integridad...');
     final result = validator.validateDetailed(c);
-    print('  isValid: ${result.isValid}');
+    stdout.writeln('  isValid: ${result.isValid}');
     if (!result.isValid) {
-      print('  Rechazo: ${result.rejectionReason?.name} - ${result.details}');
+      stdout.writeln('  Rechazo: ${result.rejectionReason?.name} - ${result.details}');
     }
     
-    print('\n1. ZONAS');
+    stdout.writeln('\n1. ZONAS');
     for (final z in c.zones) {
-      print('  ${z.id} (${z.name}): ${z.cells.length} celdas');
+      stdout.writeln('  ${z.id} (${z.name}): ${z.cells.length} celdas');
     }
     
-    print('\n2. OBJETOS FIJOS');
+    stdout.writeln('\n2. OBJETOS FIJOS');
     for (final o in c.placedObjects) {
-      print('  ${o.object.id} en (${o.position.row}, ${o.position.col})');
+      stdout.writeln('  ${o.object.id} en (${o.position.row}, ${o.position.col})');
     }
     
-    print('\n3. GROUND TRUTH (SOLUCION)');
+    stdout.writeln('\n3. GROUND TRUTH (SOLUCION)');
     final killerPos = c.solution.suspectPositions[c.killerId]!;
     final victimPos = c.solution.suspectPositions[c.victimId]!;
-    print('  Víctima: (${victimPos.row}, ${victimPos.col}) en zona ${_getZone(c, victimPos)}');
-    print('  Asesino (${c.killerId}): (${killerPos.row}, ${killerPos.col}) en zona ${_getZone(c, killerPos)}');
+    stdout.writeln('  Víctima: (${victimPos.row}, ${victimPos.col}) en zona ${_getZone(c, victimPos)}');
+    stdout.writeln('  Asesino (${c.killerId}): (${killerPos.row}, ${killerPos.col}) en zona ${_getZone(c, killerPos)}');
     
     for (final s in c.suspects) {
       if (s.id == c.victimId || s.id == c.killerId) continue;
       final pos = c.solution.suspectPositions[s.id]!;
-      print('  Sospechoso ${s.id}: (${pos.row}, ${pos.col}) en zona ${_getZone(c, pos)}');
+      stdout.writeln('  Sospechoso ${s.id}: (${pos.row}, ${pos.col}) en zona ${_getZone(c, pos)}');
     }
     
-    print('\n4. PISTAS Y DIRECCIONES');
+    stdout.writeln('\n4. PISTAS Y DIRECCIONES');
     for (final clue in c.clues) {
       if (clue.suspectId == c.victimId) continue;
-      print('  ${clue.suspectId}: "${clue.text}"');
+      stdout.writeln('  ${clue.suspectId}: "${clue.text}"');
       final subjPos = c.solution.suspectPositions[clue.suspectId]!;
       for (final constraint in clue.activeConstraints) {
         if (constraint.relation == SpatialRelation.inZone) continue;
         final targetPos = _getTargetPos(c, constraint.targetId);
         if (targetPos != null) {
-          print('    Validando ${constraint.relation.name} de ${constraint.targetId}(${targetPos.row},${targetPos.col}) -> Sujeto en (${subjPos.row},${subjPos.col})');
+          stdout.writeln('    Validando ${constraint.relation.name} de ${constraint.targetId}(${targetPos.row},${targetPos.col}) -> Sujeto en (${subjPos.row},${subjPos.col})');
         }
       }
     }

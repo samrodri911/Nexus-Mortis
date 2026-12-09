@@ -14,12 +14,9 @@ class IsarStatisticsRepository implements StatisticsRepository {
 
   @override
   Future<PlayerStatistics> loadStatistics() async {
+    final StatisticsEntity? entity;
     try {
-      final entity = await _isar.statisticsEntitys.get(0);
-      if (entity == null) {
-        return PlayerStatistics.empty();
-      }
-      return StatisticsMapper.toDomain(entity);
+      entity = await _isar.statisticsEntitys.get(0);
     } catch (e, st) {
       debugPrint('[IsarStatisticsRepository.loadStatistics] $e\n$st');
       throw StorageException(
@@ -29,6 +26,25 @@ class IsarStatisticsRepository implements StatisticsRepository {
         stackTrace: st,
       );
     }
+
+    if (entity == null) {
+      return PlayerStatistics.empty();
+    }
+
+    final sanitized = StatisticsMapper.toDomainSanitized(entity);
+    if (sanitized.hadCorruption) {
+      debugPrint(
+        '[IsarStatisticsRepository.loadStatistics] Datos corruptos saneados conservando estadísticas válidas.',
+      );
+      try {
+        await saveStatistics(sanitized.statistics);
+      } catch (rewriteErr, rewriteSt) {
+        debugPrint(
+          '[IsarStatisticsRepository.loadStatistics] No se pudo persistir el saneamiento: $rewriteErr\n$rewriteSt',
+        );
+      }
+    }
+    return sanitized.statistics;
   }
 
   @override
